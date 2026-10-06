@@ -1,0 +1,49 @@
+{
+  "rdbms": "sqlite3",
+  "filename": "data/moneymate.sqlite3",
+  "tables": [
+    "users", "groups", "group_members", "expenses", "expense_splits",
+    "settlements", "budgets", "budget_categories", "user_expenses", "notifications"
+  ],
+  "relationships": {
+    "enabled": true,
+    "items": [
+      {
+        "type": "has one",
+        "original_table_name": "settlements",
+        "original_key": "from_user",
+        "target_table_name": "users",
+        "target_key": "id",
+        "target_table_alias": "FromUser",
+        "enable_reverse": false
+      },
+      {
+        "type": "has one",
+        "original_table_name": "settlements",
+        "original_key": "to_user",
+        "target_table_name": "users",
+        "target_key": "id",
+        "target_table_alias": "ToUser",
+        "enable_reverse": false
+      },
+      {
+        "type": "has one",
+        "original_table_name": "user_expenses",
+        "original_key": "budget_id",
+        "target_table_name": "budget_categories",
+        "target_key": "budget_id",
+        "target_table_alias": "BudgetCategoriesByBudget",
+        "enable_reverse": false
+      },
+      {
+        "type": "has one",
+        "original_table_name": "user_expenses",
+        "original_key": "category",
+        "target_table_name": "budget_categories",
+        "target_key": "category",
+        "target_table_alias": "BudgetCategoriesByCategory",
+        "enable_reverse": false
+      }
+    ]
+  }
+}
