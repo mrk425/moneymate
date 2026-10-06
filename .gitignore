@@ -1,0 +1,13 @@
+# Backend build and local state
+backend/build/
+backend/vcpkg_installed/
+backend/data/
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/uploads/
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
