@@ -11,7 +11,7 @@ import SwiftUI
 
 struct AppShell: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var selection: AppSection = .transactions
+    @State private var selection: AppSection = .dashboard
 
     var body: some View {
         if horizontalSizeClass == .compact {
@@ -39,10 +39,11 @@ struct AppShell: View {
     @ViewBuilder
     private func page(for section: AppSection) -> some View {
         switch section {
+        case .dashboard: DashboardView(onNavigate: { selection = $0 })
         case .transactions: TransactionsView()
         case .budgets: BudgetsView()
         case .settings: SettingsView()
-        case .dashboard, .groups, .recurring, .reports: ComingSoonView(section: section)
+        case .groups, .recurring, .reports: ComingSoonView(section: section)
         }
     }
 }

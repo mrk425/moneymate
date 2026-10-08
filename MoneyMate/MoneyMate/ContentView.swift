@@ -8,8 +8,20 @@
 import SwiftUI
 
 struct ContentView: View {
+    // Demo only: set by the login screen. Replace with real auth state later.
+    @State private var isSignedIn = false
+
     var body: some View {
-        AppShell()
+        Group {
+            if isSignedIn {
+                AppShell()
+            } else {
+                AuthView {
+                    withAnimation { isSignedIn = true }
+                }
+            }
+        }
+        .preferredColorScheme(.light)
     }
 }
 
