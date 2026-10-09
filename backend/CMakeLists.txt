@@ -1,0 +1,62 @@
+cmake_minimum_required(VERSION 3.25)
+project(moneymate_backend VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(Drogon CONFIG REQUIRED)
+find_package(jwt-cpp CONFIG REQUIRED)
+find_package(OpenSSL REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
+
+add_library(openwall_bcrypt STATIC
+    third_party/openwall_bcrypt/crypt_blowfish.c
+    third_party/openwall_bcrypt/crypt_gensalt.c
+    third_party/openwall_bcrypt/wrapper.c
+)
+target_include_directories(openwall_bcrypt PUBLIC third_party/openwall_bcrypt)
+target_compile_definitions(openwall_bcrypt PRIVATE __SKIP_GNU)
+
+file(GLOB ORM_MODELS CONFIGURE_DEPENDS models/*.cc)
+add_library(moneymate_core OBJECT
+    src/Config.cc
+    src/Database.cc
+    src/Errors.cc
+    src/Validation.cc
+    src/Password.cc
+    src/Token.cc
+    src/UserRepository.cc
+    src/AuthService.cc
+    src/ProfileService.cc
+    src/GroupAuthorizationService.cc
+    src/AuthFilter.cc
+    src/AuthController.cc
+    src/ProfileController.cc
+    src/HealthController.cc
+    ${ORM_MODELS}
+)
+target_include_directories(moneymate_core PUBLIC include models)
+target_link_libraries(moneymate_core PUBLIC
+    Drogon::Drogon
+    jwt-cpp::jwt-cpp
+    OpenSSL::Crypto
+    unofficial::sqlite3::sqlite3
+    openwall_bcrypt
+)
+
+add_executable(moneymate_server src/main.cc)
+target_link_libraries(moneymate_server PRIVATE moneymate_core)
+file(COPY database/migrations DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_executable(foundation_unit tests/foundation_test.cc)
+    target_link_libraries(foundation_unit PRIVATE moneymate_core)
+    add_test(NAME foundation_unit
+        COMMAND foundation_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME backend_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py
+            $<TARGET_FILE:moneymate_server>)
+endif()

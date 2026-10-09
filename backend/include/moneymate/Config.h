@@ -1,0 +1,19 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+namespace moneymate {
+
+struct Config {
+    std::filesystem::path db_path;
+    std::filesystem::path upload_dir;
+    std::filesystem::path migrations_dir;
+    std::string jwt_secret;
+    std::string bind_host;
+    unsigned short port;
+
+    static Config fromEnvironment(const std::filesystem::path& executable);
+};
+
+}  // namespace moneymate
