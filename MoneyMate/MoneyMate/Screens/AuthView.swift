@@ -5,8 +5,6 @@
 //  Created by Yazan Shehada on 08/10/2026.
 //
 //  Log In / Sign Up screen shown before entering the app.
-//  UI only: no real authentication yet. The main button just calls
-//  onSignIn so ContentView can show the app (demo flow).
 //  Google/Microsoft buttons are placeholders; swap in the official
 //  brand assets if real sign-in is added.
 //
@@ -20,7 +18,7 @@ struct AuthView: View {
         var id: Self { self }
     }
 
-    let onSignIn: () -> Void
+    @Environment(SessionStore.self) private var session
 
     @State private var mode: Mode = .logIn
     @State private var name = ""
@@ -28,10 +26,8 @@ struct AuthView: View {
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var rememberMe = false
-
-    init(onSignIn: @escaping () -> Void = {}) {
-        self.onSignIn = onSignIn
-    }
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
 
     var body: some View {
         ScrollView {
@@ -50,6 +46,7 @@ struct AuthView: View {
         }
         .scrollIndicators(.hidden)
         .background(AuthBackground())
+        .onChange(of: mode) { errorMessage = nil }
     }
 
     private var branding: some View {
@@ -114,18 +111,72 @@ struct AuthView: View {
                 }
             }
 
-            Button(action: onSignIn) {
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Button(action: submit) {
                 HStack(spacing: 10) {
-                    Text(mode == .logIn ? "Log In" : "Create Account")
-                        .font(.system(size: 17, weight: .semibold))
-                    Image(systemName: "arrow.right")
+                    if isSubmitting {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Text(mode == .logIn ? "Log In" : "Create Account")
+                            .font(.system(size: 17, weight: .semibold))
+                        Image(systemName: "arrow.right")
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
             .buttonStyle(PrimaryButtonStyle())
+            .disabled(isSubmitting)
+            .opacity(isSubmitting ? 0.7 : 1)
             .padding(.top, 6)
         }
+    }
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedEmail: String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func submit() {
+        errorMessage = validationError()
+        guard errorMessage == nil else { return }
+
+        isSubmitting = true
+        Task {
+            defer { isSubmitting = false }
+            do {
+                switch mode {
+                case .logIn:
+                    try await session.signIn(email: trimmedEmail, password: password, remember: rememberMe)
+                case .signUp:
+                    try await session.register(name: trimmedName, email: trimmedEmail, password: password)
+                }
+            } catch {
+                errorMessage = SessionStore.message(for: error)
+            }
+        }
+    }
+
+    // Mirrors the backend's rules so obvious mistakes don't need a round trip.
+    private func validationError() -> String? {
+        if mode == .signUp && trimmedName.isEmpty { return "Enter your name." }
+        if trimmedEmail.isEmpty { return "Enter your email." }
+        if password.isEmpty { return "Enter your password." }
+        if mode == .signUp {
+            if !(12...72).contains(password.utf8.count) { return "Password must be 12–72 characters." }
+            if password != confirmPassword { return "Passwords don't match." }
+        }
+        return nil
     }
 
     private var socialButtons: some View {
@@ -332,4 +383,5 @@ private struct AuthBackground: View {
 
 #Preview {
     AuthView()
+        .environment(SessionStore(state: .signedOut))
 }

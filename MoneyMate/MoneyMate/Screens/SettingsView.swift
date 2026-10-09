@@ -3,8 +3,7 @@
 //  MoneyMate
 //
 //  Settings screen: profile, preferences, notifications, data, and account.
-//  UI only. Toggle/picker values are local view state for now and should be
-//  wired to persisted settings once the backend exists.
+//  Toggle/picker values are local view state for now and are not saved.
 //
 
 import SwiftUI
@@ -12,6 +11,8 @@ import SwiftUI
 struct SettingsView: View {
     var userName: String? = nil
     var userEmail: String? = nil
+
+    @Environment(SessionStore.self) private var session
 
     @State private var currency = "USD"
     @State private var monthStartDay = 1
@@ -95,7 +96,7 @@ struct SettingsView: View {
                     SettingsDivider()
                     SettingsButtonRow(icon: "rectangle.portrait.and.arrow.right", color: Theme.red,
                                       title: "Sign out", isDestructive: true) {
-                        // TODO: Sign out.
+                        session.signOut()
                     }
                 }
 
@@ -234,6 +235,7 @@ private struct SettingsDivider: View {
 }
 
 #Preview {
-    SettingsView()
+    SettingsView(userName: User.preview.name, userEmail: User.preview.email)
         .background(Theme.background)
+        .environment(SessionStore(state: .signedIn(.preview)))
 }
