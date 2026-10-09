@@ -17,6 +17,13 @@ nonisolated struct User: Decodable, Equatable, Sendable {
     let createdAt: String
 }
 
+#if DEBUG
+extension User {
+    static let preview = User(id: 1, name: "Taylor Edwards", email: "taylor@example.com",
+                              createdAt: "2026-10-05T12:00:00Z")
+}
+#endif
+
 /// Returned by register (201) and login (200).
 nonisolated struct AuthSession: Decodable, Sendable {
     let token: String
