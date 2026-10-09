@@ -5,8 +5,10 @@
 //  Created by Yazan Shehada on 08/10/2026.
 //
 //  Log In / Sign Up screen shown before entering the app.
-//  UI only: no real authentication yet. The main button just calls
-//  onSignIn so ContentView can show the app (demo flow).
+//  The main button signs in or registers against the C++ backend through
+//  SessionStore; ContentView shows the app once the session is signed in.
+//  Client-side checks mirror backend/src/Validation.cc so most mistakes are
+//  caught before a request; anything else shows the server's own message.
 //  Google/Microsoft buttons are placeholders; swap in the official
 //  brand assets if real sign-in is added.
 //
@@ -20,7 +22,7 @@ struct AuthView: View {
         var id: Self { self }
     }
 
-    let onSignIn: () -> Void
+    @Environment(SessionStore.self) private var session
 
     @State private var mode: Mode = .logIn
     @State private var name = ""
@@ -28,10 +30,8 @@ struct AuthView: View {
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var rememberMe = false
-
-    init(onSignIn: @escaping () -> Void = {}) {
-        self.onSignIn = onSignIn
-    }
+    @State private var errorMessage: String?
+    @State private var isSubmitting = false
 
     var body: some View {
         ScrollView {
@@ -50,6 +50,7 @@ struct AuthView: View {
         }
         .scrollIndicators(.hidden)
         .background(AuthBackground())
+        .onChange(of: mode) { errorMessage = nil }
     }
 
     private var branding: some View {
@@ -79,12 +80,12 @@ struct AuthView: View {
                 .autocorrectionDisabled()
 
             AuthField(label: "Password", icon: "lock", placeholder: "Password", text: $password, isSecure: true)
-                .textContentType(mode == .logIn ? UITextContentType.password : UITextContentType.newPassword)
+                .textContentType(passwordContentType)
 
             if mode == .signUp {
                 AuthField(label: "Confirm Password", icon: "lock", placeholder: "Re-enter password",
                           text: $confirmPassword, isSecure: true)
-                    .textContentType(.newPassword)
+                    .textContentType(passwordContentType)
             }
 
             if mode == .logIn {
@@ -114,18 +115,89 @@ struct AuthView: View {
                 }
             }
 
-            Button(action: onSignIn) {
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Button {
+                Task { await submit() }
+            } label: {
                 HStack(spacing: 10) {
                     Text(mode == .logIn ? "Log In" : "Create Account")
                         .font(.system(size: 17, weight: .semibold))
-                    Image(systemName: "arrow.right")
+                    if isSubmitting {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: "arrow.right")
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
             .buttonStyle(PrimaryButtonStyle())
             .padding(.top, 6)
+            .disabled(isSubmitting)
+            .accessibilityIdentifier("auth.submit")
         }
+        .onSubmit { Task { await submit() } }
+    }
+
+    /// `.newPassword` makes iOS offer a strong password on sign-up. UI tests turn this off
+    /// with a launch argument, because that system helper swallows typed text. `.oneTimeCode`
+    /// is what opts a secure field out; with no content type iOS still guesses from the form.
+    private var passwordContentType: UITextContentType? {
+        if ProcessInfo.processInfo.arguments.contains("-UITestsDisablePasswordAutoFill") { return .oneTimeCode }
+        return mode == .logIn ? .password : .newPassword
+    }
+
+    private func submit() async {
+        guard !isSubmitting else { return }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let problem = validate(name: trimmedName, email: trimmedEmail) {
+            errorMessage = problem
+            return
+        }
+
+        errorMessage = nil
+        isSubmitting = true
+        defer { isSubmitting = false }
+        do {
+            switch mode {
+            case .logIn:
+                try await session.signIn(email: trimmedEmail, password: password, remember: rememberMe)
+            case .signUp:
+                try await session.register(name: trimmedName, email: trimmedEmail, password: password)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Same limits as Validation.cc (byte lengths, because the server measures UTF-8 bytes).
+    private func validate(name: String, email: String) -> String? {
+        if mode == .signUp, name.isEmpty || name.utf8.count > 100 {
+            return "Name must be 1 to 100 characters."
+        }
+        if email.isEmpty || !email.contains("@") {
+            return "Enter a valid email address."
+        }
+        if password.isEmpty {
+            return "Enter your password."
+        }
+        if mode == .signUp {
+            if password.utf8.count < 12 || password.utf8.count > 72 {
+                return "Password must be 12 to 72 characters."
+            }
+            if password != confirmPassword {
+                return "Passwords don't match."
+            }
+        }
+        return nil
     }
 
     private var socialButtons: some View {
@@ -194,6 +266,7 @@ private struct AuthModePicker: View {
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(mode == option ? .isSelected : [])
+                .accessibilityIdentifier("auth.mode.\(option)")
             }
         }
     }
@@ -332,4 +405,5 @@ private struct AuthBackground: View {
 
 #Preview {
     AuthView()
+        .environment(SessionStore(previewUser: nil))
 }

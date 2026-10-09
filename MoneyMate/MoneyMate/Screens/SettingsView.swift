@@ -3,24 +3,28 @@
 //  MoneyMate
 //
 //  Settings screen: profile, preferences, notifications, data, and account.
-//  UI only. Toggle/picker values are local view state for now and should be
-//  wired to persisted settings once the backend exists.
+//  Profile and preference values are loaded from and saved to the backend
+//  (GET/PUT /api/v1/profile) through SessionStore.
 //
 
 import SwiftUI
 
 struct SettingsView: View {
-    var userName: String? = nil
-    var userEmail: String? = nil
+    @Environment(SessionStore.self) private var session
 
-    @State private var currency = "USD"
-    @State private var monthStartDay = 1
-    @State private var budgetAlerts = true
-    @State private var weeklySummary = false
-    @State private var billReminders = true
-    @State private var faceIDLock = false
+    /// Local copy of the user's preferences that the controls edit.
+    /// Changes are saved to the backend shortly after the user stops adjusting them.
+    @State private var preferences = UserPreferences()
+    @State private var saveTask: Task<Void, Never>?
+    @State private var saveError: String?
+    @State private var isEditingProfile = false
 
-    private let currencies = ["USD", "CAD", "EUR", "GBP", "INR"]
+    private let defaultCurrencies = ["USD", "CAD", "EUR", "GBP", "INR"]
+
+    /// Keeps a currency saved by another client selectable even if it isn't in the default list.
+    private var currencies: [String] {
+        defaultCurrencies.contains(preferences.currency) ? defaultCurrencies : defaultCurrencies + [preferences.currency]
+    }
 
     var body: some View {
         ScrollView {
@@ -30,11 +34,19 @@ struct SettingsView: View {
                     subtitle: "Manage your account, preferences and data"
                 )
 
-                ProfileCard(name: userName, email: userEmail)
+                ProfileCard(name: session.user?.name, email: session.user?.email) {
+                    isEditingProfile = true
+                }
+
+                if let saveError {
+                    Label(saveError, systemImage: "exclamationmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.red)
+                }
 
                 SettingsCard(title: "Preferences") {
                     SettingsRow(icon: "dollarsign.circle.fill", color: Theme.green, title: "Currency") {
-                        Picker("Currency", selection: $currency) {
+                        Picker("Currency", selection: $preferences.currency) {
                             ForEach(currencies, id: \.self) { Text($0) }
                         }
                         .labelsHidden()
@@ -42,8 +54,8 @@ struct SettingsView: View {
                     }
                     SettingsDivider()
                     SettingsRow(icon: "calendar", color: Theme.blue, title: "Budget month starts on") {
-                        Picker("Budget month starts on", selection: $monthStartDay) {
-                            ForEach(1...28, id: \.self) { day in
+                        Picker("Budget month starts on", selection: $preferences.monthStartDay) {
+                            ForEach(UserPreferences.monthStartDays, id: \.self) { day in
                                 Text("Day \(day)").tag(day)
                             }
                         }
@@ -52,24 +64,24 @@ struct SettingsView: View {
                     }
                     SettingsDivider()
                     SettingsRow(icon: "faceid", color: Theme.purple, title: "Lock with Face ID") {
-                        Toggle("Lock with Face ID", isOn: $faceIDLock).labelsHidden()
+                        Toggle("Lock with Face ID", isOn: $preferences.faceIDLock).labelsHidden()
                     }
                 }
 
                 SettingsCard(title: "Notifications") {
                     SettingsRow(icon: "exclamationmark.triangle.fill", color: Theme.orange, title: "Budget alerts",
                                 subtitle: "When a category is close to its limit") {
-                        Toggle("Budget alerts", isOn: $budgetAlerts).labelsHidden()
+                        Toggle("Budget alerts", isOn: $preferences.budgetAlerts).labelsHidden()
                     }
                     SettingsDivider()
                     SettingsRow(icon: "chart.bar.fill", color: Theme.teal, title: "Weekly summary",
                                 subtitle: "A recap of your spending every Monday") {
-                        Toggle("Weekly summary", isOn: $weeklySummary).labelsHidden()
+                        Toggle("Weekly summary", isOn: $preferences.weeklySummary).labelsHidden()
                     }
                     SettingsDivider()
                     SettingsRow(icon: "bell.fill", color: Theme.pink, title: "Bill reminders",
                                 subtitle: "Before recurring payments are due") {
-                        Toggle("Bill reminders", isOn: $billReminders).labelsHidden()
+                        Toggle("Bill reminders", isOn: $preferences.billReminders).labelsHidden()
                     }
                 }
                 .tint(Theme.purple)
@@ -95,7 +107,8 @@ struct SettingsView: View {
                     SettingsDivider()
                     SettingsButtonRow(icon: "rectangle.portrait.and.arrow.right", color: Theme.red,
                                       title: "Sign out", isDestructive: true) {
-                        // TODO: Sign out.
+                        saveTask?.cancel()
+                        session.signOut()
                     }
                 }
 
@@ -109,14 +122,108 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)
+        .onAppear {
+            if let saved = session.user?.preferences { preferences = saved }
+        }
+        .onChange(of: preferences) { _, newValue in
+            scheduleSave(newValue)
+        }
+        .sheet(isPresented: $isEditingProfile) {
+            EditProfileSheet(currentName: session.user?.name ?? "")
+        }
+    }
+
+    /// Debounces rapid changes, then sends the full preferences object
+    /// (the backend replaces `preferences` as a whole on PUT).
+    private func scheduleSave(_ newValue: UserPreferences) {
+        saveTask?.cancel()
+        guard newValue != session.user?.preferences else { return }
+        saveTask = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            do {
+                try await session.updateProfile(preferences: newValue)
+                saveError = nil
+            } catch is CancellationError {
+                // Superseded by a newer change, which will be saved instead.
+            } catch let error as URLError where error.code == .cancelled {
+                // Same as above.
+            } catch {
+                guard !Task.isCancelled else { return }
+                saveError = "Couldn't save your preferences. \(error.localizedDescription)"
+                // Put the controls back to what the server has.
+                if let saved = session.user?.preferences { preferences = saved }
+            }
+        }
     }
 }
 
 // MARK: - Building blocks
 
+private struct EditProfileSheet: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    let currentName: String
+    @State private var name = ""
+    @State private var errorMessage: String?
+    @State private var isSaving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name)
+                        .textContentType(.name)
+                } header: {
+                    Text("Name")
+                } footer: {
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(Theme.red)
+                    }
+                }
+            }
+            .navigationTitle("Edit Profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if isSaving {
+                        ProgressView()
+                    } else {
+                        Button("Save") { Task { await save() } }
+                    }
+                }
+            }
+        }
+        .onAppear { name = currentName }
+        .interactiveDismissDisabled(isSaving)
+    }
+
+    private func save() async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Same limit as Validation.cc validateName (measured in UTF-8 bytes).
+        guard !trimmed.isEmpty, trimmed.utf8.count <= 100 else {
+            errorMessage = "Name must be 1 to 100 characters."
+            return
+        }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await session.updateProfile(name: trimmed)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
 private struct ProfileCard: View {
     let name: String?
     let email: String?
+    let onEdit: () -> Void
 
     var body: some View {
         HStack(spacing: 16) {
@@ -140,9 +247,7 @@ private struct ProfileCard: View {
 
             Spacer()
 
-            Button("Edit Profile") {
-                // TODO: Edit profile.
-            }
+            Button("Edit Profile", action: onEdit)
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Theme.purple)
             .padding(.horizontal, 16)
@@ -236,4 +341,5 @@ private struct SettingsDivider: View {
 #Preview {
     SettingsView()
         .background(Theme.background)
+        .environment(SessionStore(previewUser: .preview))
 }
