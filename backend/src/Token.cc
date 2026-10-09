@@ -18,6 +18,7 @@ void TokenService::initialize(std::string secret) {
 
 std::string TokenService::issue(std::int64_t user_id) const {
     const auto now = std::chrono::system_clock::now();
+    // The subject is the account ID; the signed token expires after 24 hours.
     return jwt::create()
         .set_issuer("moneymate")
         .set_audience("moneymate-api")
@@ -29,6 +30,7 @@ std::string TokenService::issue(std::int64_t user_id) const {
 
 std::int64_t TokenService::verify(const std::string& token) const {
     const auto decoded = jwt::decode(token);
+    // Verify signature, algorithm, issuer, audience, and expiry before using sub.
     jwt::verify()
         .allow_algorithm(jwt::algorithm::hs256{secret_})
         .with_issuer("moneymate")

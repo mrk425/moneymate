@@ -7,44 +7,57 @@
 
 #include <drogon/orm/Exception.h>
 
-namespace moneymate {
-namespace {
+namespace moneymate
+{
+    namespace
+    {
 
-Json::Value session(const UserRecord& user) {
-    Json::Value result(Json::objectValue);
-    result["token"] = TokenService::instance().issue(user.id);
-    result["token_type"] = "Bearer";
-    result["expires_in_seconds"] = 86400;
-    result["user"] = publicUser(user);
-    return result;
-}
+        Json::Value session(const UserRecord &user)
+        {
+            // Authentication is stateless - the client sends this signed token on later calls.
+            Json::Value result(Json::objectValue);
+            result["token"] = TokenService::instance().issue(user.id);
+            result["token_type"] = "Bearer";
+            result["expires_in_seconds"] = 86400;
+            result["user"] = publicUser(user);
+            return result;
+        }
 
-}  // namespace
+    } // namespace
 
-Json::Value AuthService::registerUser(const RegistrationInput& input) const {
-    UserRepository users;
-    if (users.findByEmail(input.email)) {
-        throw DomainError(drogon::k409Conflict, "email_in_use", "An account with this email already exists");
-    }
-    const std::string hash = hashPassword(input.password);
-    UserRecord created;
-    try {
-        created = users.create(input.name, input.email, hash);
-    } catch (const drogon::orm::IntegrityConstraintViolation&) {
-        if (users.findByEmail(input.email)) {
+    Json::Value AuthService::registerUser(const RegistrationInput &input) const
+    {
+        UserRepository users;
+        if (users.findByEmail(input.email))
+        {
             throw DomainError(drogon::k409Conflict, "email_in_use", "An account with this email already exists");
         }
-        throw;
+        const std::string hash = hashPassword(input.password);
+        UserRecord created;
+        try
+        {
+            created = users.create(input.name, input.email, hash);
+        }
+        catch (const drogon::orm::IntegrityConstraintViolation &)
+        {
+            // The database unique constraint also catches concurrent registrations.
+            if (users.findByEmail(input.email))
+            {
+                throw DomainError(drogon::k409Conflict, "email_in_use", "An account with this email already exists");
+            }
+            throw;
+        }
+        return session(created);
     }
-    return session(created);
-}
 
-Json::Value AuthService::login(const std::string& email, const std::string& password) const {
-    const auto user = UserRepository().findByEmail(email);
-    if (!user || !verifyPassword(password, user->password_hash)) {
-        throw DomainError(drogon::k401Unauthorized, "invalid_credentials", "Invalid email or password");
+    Json::Value AuthService::login(const std::string &email, const std::string &password) const
+    {
+        const auto user = UserRepository().findByEmail(email);
+        if (!user || !verifyPassword(password, user->password_hash))
+        {
+            throw DomainError(drogon::k401Unauthorized, "invalid_credentials", "Invalid email or password");
+        }
+        return session(*user);
     }
-    return session(*user);
-}
 
-}  // namespace moneymate
+} // namespace moneymate

@@ -11,6 +11,7 @@ namespace moneymate {
 namespace {
 
 UserRecord fromRow(const drogon::orm::Row& row) {
+    // Preferences are stored as JSON text in SQLite but exposed as a JSON object.
     Json::CharReaderBuilder reader;
     Json::Value preferences;
     std::string errors;
@@ -66,6 +67,7 @@ UserRecord UserRepository::updateProfile(std::int64_t id, const std::string& nam
 }
 
 Json::Value publicUser(const UserRecord& user) {
+    // Centralize the public shape so password_hash never enters an API response.
     Json::Value value(Json::objectValue);
     value["id"] = Json::Int64(user.id);
     value["name"] = user.name;

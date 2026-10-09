@@ -25,6 +25,7 @@ drogon::HttpResponsePtr errorResponse(const DomainError& error) {
 }
 
 drogon::HttpResponsePtr internalErrorResponse() {
+    // Do not send exception details or database messages to API clients.
     return errorResponse(drogon::k500InternalServerError, "internal_error", "An internal error occurred");
 }
 

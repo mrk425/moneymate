@@ -17,6 +17,7 @@ std::string trim(std::string value) {
 }
 
 void requireOnlyFields(const Json::Value& json, std::initializer_list<const char*> allowed) {
+    // Reject misspelled or unsupported JSON fields instead of silently ignoring them.
     if (!json.isObject()) throw DomainError(drogon::k400BadRequest, "invalid_json", "Expected a JSON object");
     for (const auto& key : json.getMemberNames()) {
         const bool found = std::any_of(allowed.begin(), allowed.end(),
@@ -89,6 +90,7 @@ ProfileInput validateProfile(const Json::Value& json) {
 }
 
 std::int64_t positiveCents(const Json::Value& value, const std::string& field) {
+    // Financial writes use integer cents so clients cannot send rounded floats.
     if ((!value.isInt64() && !value.isUInt64()) ||
         (value.isUInt64() && value.asUInt64() > static_cast<Json::UInt64>(std::numeric_limits<std::int64_t>::max())) ||
         value.asInt64() <= 0) {

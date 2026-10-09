@@ -8,6 +8,7 @@ namespace moneymate {
 void ProfileController::get(const drogon::HttpRequestPtr& request,
                             std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
     try {
+        // AuthFilter populated user_id before this handler ran.
         const auto user_id = request->attributes()->get<std::int64_t>("user_id");
         callback(jsonResponse(ProfileService().get(user_id)));
     } catch (const DomainError& error) {

@@ -13,6 +13,7 @@ extern "C" {
 namespace moneymate {
 
 std::string hashPassword(const std::string& password) {
+    // Every password gets a fresh random bcrypt salt; $2b$ cost 12 is encoded in the hash.
     std::array<unsigned char, 16> random{};
     if (RAND_bytes(random.data(), static_cast<int>(random.size())) != 1) {
         throw std::runtime_error("Could not generate password salt");
@@ -35,6 +36,7 @@ bool verifyPassword(const std::string& password, const std::string& hash) {
     if (!crypt_rn(password.c_str(), hash.c_str(), output.data(), static_cast<int>(output.size()))) {
         return false;
     }
+    // Compare the complete hash without an early-exit string comparison.
     return CRYPTO_memcmp(output.data(), hash.data(), hash.size()) == 0;
 }
 

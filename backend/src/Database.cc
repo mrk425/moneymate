@@ -59,6 +59,7 @@ void migrate(const std::filesystem::path& db_path,
         execute(db, "PRAGMA busy_timeout = 5000");
         execute(db, "CREATE TABLE IF NOT EXISTS schema_migrations ("
                     "version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+        // Numbered SQL files are applied once, in filename order.
         std::vector<std::filesystem::path> migrations;
         for (const auto& entry : std::filesystem::directory_iterator(migrations_dir)) {
             if (entry.is_regular_file() && entry.path().extension() == ".sql") {
@@ -78,6 +79,7 @@ void migrate(const std::filesystem::path& db_path,
             std::ifstream file(path);
             if (!file) throw std::runtime_error("Could not read migration: " + name);
             const std::string sql((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            // Schema changes and their version record must succeed or fail together.
             execute(db, "BEGIN IMMEDIATE");
             try {
                 execute(db, sql);
@@ -111,6 +113,7 @@ Database& Database::instance() {
 void Database::initialize(const std::filesystem::path& db_path,
                           const std::filesystem::path& migrations_dir) {
     migrate(db_path, migrations_dir);
+    // One shared Drogon connection serves the small local SQLite database.
     client_ = drogon::orm::DbClient::newSqlite3Client(
         "filename=" + escapeConnectionValue(db_path.string()), 1);
     client();
@@ -118,6 +121,7 @@ void Database::initialize(const std::filesystem::path& db_path,
 
 drogon::orm::DbClientPtr Database::client() {
     if (!client_) throw std::runtime_error("Database is not initialized");
+    // SQLite foreign-key checks are per connection; verify them for ORM access too.
     client_->execSqlSync("PRAGMA foreign_keys = ON");
     const auto result = client_->execSqlSync("PRAGMA foreign_keys");
     if (result.empty() || result[0][0].as<int>() != 1) {

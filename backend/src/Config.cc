@@ -16,6 +16,7 @@ std::string envOr(const char* key, const std::string& fallback) {
 Config Config::fromEnvironment(const std::filesystem::path& executable) {
     Config config;
     const auto executable_dir = std::filesystem::absolute(executable).parent_path();
+    // Data paths follow the working directory; migrations ship beside the built server.
     config.db_path = std::filesystem::absolute(envOr("MONEYMATE_DB_PATH", "data/moneymate.sqlite3"));
     config.upload_dir = std::filesystem::absolute(envOr("MONEYMATE_UPLOAD_DIR", "data/uploads/receipts"));
     config.migrations_dir = envOr("MONEYMATE_MIGRATIONS_DIR", (executable_dir / "migrations").string());

@@ -14,6 +14,7 @@ void requireGroup(std::int64_t group_id) {
 }  // namespace
 
 void GroupAuthorizationService::requireMember(std::int64_t group_id, std::int64_t user_id) const {
+    // Group routes can call this after AuthFilter identifies the requester.
     requireGroup(group_id);
     const auto rows = Database::instance().client()->execSqlSync(
         "SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?", group_id, user_id);
