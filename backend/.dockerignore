@@ -1,0 +1,7 @@
+build
+data
+vcpkg_installed
+.env*
+uploads
+*.sqlite3
+*.db
