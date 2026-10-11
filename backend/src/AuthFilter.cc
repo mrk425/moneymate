@@ -1,5 +1,11 @@
-#include "moneymate/AuthFilter.h"
+/*
+This file protects routes by checking the Bearer token and confirming the user still exists
+It then adds the verified user ID to the request
 
+Activated on login or account creation after token with profile request is sent.
+*/
+
+#include "moneymate/AuthFilter.h"
 #include "moneymate/Errors.h"
 #include "moneymate/Token.h"
 #include "moneymate/UserRepository.h"
