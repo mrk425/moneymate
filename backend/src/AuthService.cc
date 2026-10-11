@@ -1,5 +1,11 @@
-#include "moneymate/AuthService.h"
+/*
+This file handles registration and login it does the following:
+- checks for duplicate email
+- hashes or verifies passwords
+- returns a token plus public user data
+*/
 
+#include "moneymate/AuthService.h"
 #include "moneymate/Errors.h"
 #include "moneymate/Password.h"
 #include "moneymate/Token.h"

@@ -1,4 +1,13 @@
-"""End-to-end checks against a temporary, isolated server and SQLite file."""
+"""End-to-end checks against a temporary, isolated server and SQLite file.
+
+Tests the following functions:
+- registration 
+- login 
+- profile reads and updates
+- invalid or expired tokens
+- error responses
+- whether users and migrations persist after a server restart.
+"""
 
 import base64
 import hashlib
