@@ -72,6 +72,19 @@ int main(int argc, char **argv)
         }
         if (!overflowing_failed)
             throw std::runtime_error("overflowing money accepted");
+        if (moneymate::validateUsername(" Taylor_7 ") != "taylor_7")
+            throw std::runtime_error("username normalization failed");
+        bool reserved_username_failed = false;
+        try
+        {
+            moneymate::validateUsername("user_42");
+        }
+        catch (const std::exception &)
+        {
+            reserved_username_failed = true;
+        }
+        if (!reserved_username_failed || moneymate::validateUsername("user_42", true) != "user_42")
+            throw std::runtime_error("generated username reservation failed");
         const auto hash = moneymate::hashPassword("a strong test password");
         if (!moneymate::verifyPassword("a strong test password", hash) ||
             moneymate::verifyPassword("the wrong password", hash))

@@ -83,7 +83,32 @@ def expect_error(status, body, wanted_status, code):
     assert isinstance(body["error"]["message"], str)
 
 
+def verify_legacy_username_backfill(server):
+    with tempfile.TemporaryDirectory(prefix="moneymate-migration-") as raw_dir:
+        directory = Path(raw_dir)
+        database = directory / "data.sqlite3"
+        migration_dir = Path(server).parent / "migrations"
+        with sqlite3.connect(database) as connection:
+            connection.executescript((migration_dir / "001_initial.sql").read_text())
+            connection.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            connection.execute("INSERT INTO schema_migrations VALUES (1, '2026-01-01T00:00:00Z')")
+            connection.execute(
+                "INSERT INTO users(id, name, email, password_hash, preferences, created_at) "
+                "VALUES (7, 'Legacy', 'legacy@example.com', 'unused', '{}', '2026-01-01T00:00:00Z')")
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        process, _ = start(server, directory, port)
+        process.terminate()
+        process.wait(timeout=5)
+        with sqlite3.connect(database) as connection:
+            assert connection.execute("SELECT username FROM users WHERE id = 7").fetchone()[0] == "user_7"
+            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 2
+            assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
 def run(server):
+    verify_legacy_username_backfill(server)
     with tempfile.TemporaryDirectory(prefix="moneymate-integration-") as raw_dir:
         directory = Path(raw_dir)
         with socket.socket() as sock:
@@ -94,18 +119,29 @@ def run(server):
             status, missing = request(base, "GET", "/api/v1/profile")
             expect_error(status, missing, 401, "missing_token")
             status, first = request(base, "POST", "/api/v1/auth/register", {
-                "name": " Taylor ", "email": "Taylor@Example.com", "password": "strong password 123"})
+                "name": " Taylor ", "email": "Taylor@Example.com", "password": "strong password 123",
+                "username": " Taylor_User "})
             assert status == 201, (status, first)
             assert first["user"]["email"] == "taylor@example.com"
             assert first["user"]["name"] == "Taylor"
+            assert first["user"]["username"] == "taylor_user"
             assert "password_hash" not in str(first)
             first_token = first["token"]
             status, second = request(base, "POST", "/api/v1/auth/register", {
                 "name": "Second", "email": "second@example.com", "password": "another good password"})
             assert status == 201, (status, second)
+            assert second["user"]["username"] == f'user_{second["user"]["id"]}'
             status, duplicate = request(base, "POST", "/api/v1/auth/register", {
                 "name": "Copy", "email": "TAYLOR@example.com", "password": "strong password 123"})
             expect_error(status, duplicate, 409, "email_in_use")
+            status, duplicate_username = request(base, "POST", "/api/v1/auth/register", {
+                "name": "Copy", "email": "copy@example.com", "password": "strong password 123",
+                "username": "TAYLOR_USER"})
+            expect_error(status, duplicate_username, 409, "username_in_use")
+            status, reserved = request(base, "POST", "/api/v1/auth/register", {
+                "name": "Reserved", "email": "reserved@example.com", "password": "strong password 123",
+                "username": "user_42"})
+            expect_error(status, reserved, 400, "invalid_username")
             status, invalid = request(base, "POST", "/api/v1/auth/register", {
                 "name": "Short", "email": "short@example.com", "password": "too short"})
             expect_error(status, invalid, 400, "invalid_password")
@@ -118,8 +154,16 @@ def run(server):
             status, profile = request(base, "GET", "/api/v1/profile", token=first_token)
             assert status == 200 and profile["id"] == first["user"]["id"]
             status, changed = request(base, "PUT", "/api/v1/profile", {
-                "name": "Taylor E", "preferences": {"currency": "CAD"}}, first_token)
+                "name": "Taylor E", "username": "Taylor_New", "preferences": {"currency": "CAD"}}, first_token)
             assert status == 200 and changed["preferences"] == {"currency": "CAD"}
+            assert changed["username"] == "taylor_new"
+            status, reused = request(base, "POST", "/api/v1/auth/register", {
+                "name": "Reused", "email": "reused@example.com", "password": "strong password 123",
+                "username": "taylor_user"})
+            assert status == 201 and reused["user"]["username"] == "taylor_user"
+            status, conflict = request(base, "PUT", "/api/v1/profile", {
+                "username": "taylor_user"}, first_token)
+            expect_error(status, conflict, 409, "username_in_use")
             status, changed = request(base, "PUT", "/api/v1/profile", {
                 "preferences": {"theme": "dark"}}, first_token)
             assert status == 200 and changed["preferences"] == {"theme": "dark"}
@@ -136,8 +180,8 @@ def run(server):
             process.wait(timeout=5)
 
         with sqlite3.connect(directory / "data.sqlite3") as connection:
-            assert connection.execute("SELECT count(*) FROM users").fetchone()[0] == 2
-            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 1
+            assert connection.execute("SELECT count(*) FROM users").fetchone()[0] == 3
+            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 2
         process, base = start(server, directory, port)
         try:
             status, logged_in = request(base, "POST", "/api/v1/auth/login", {
@@ -147,7 +191,7 @@ def run(server):
             process.terminate()
             process.wait(timeout=5)
         with sqlite3.connect(directory / "data.sqlite3") as connection:
-            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 1
+            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 2
 
 
 if __name__ == "__main__":

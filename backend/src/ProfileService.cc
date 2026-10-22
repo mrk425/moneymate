@@ -14,6 +14,8 @@ if no preference is entered then they will stay as they are
 #include "moneymate/Errors.h"
 #include "moneymate/UserRepository.h"
 
+#include <drogon/orm/Exception.h>
+
 namespace moneymate
 {
 
@@ -31,10 +33,27 @@ namespace moneymate
         const auto user = users.findById(user_id);
         if (!user)
             throw DomainError(drogon::k401Unauthorized, "invalid_token", "Account is unavailable");
+        const std::string username = input.has_username ? input.username : user->username;
+        if (const auto existing = users.findByUsername(username); existing && existing->id != user_id)
+        {
+            throw DomainError(drogon::k409Conflict, "username_in_use", "This username is already in use");
+        }
         // Omitted fields stay unchanged; submitted preferences replace the whole object.
-        return publicUser(users.updateProfile(user_id,
-                                              input.has_name ? input.name : user->name,
-                                              input.has_preferences ? input.preferences : user->preferences));
+        try
+        {
+            return publicUser(users.updateProfile(user_id,
+                                                  input.has_name ? input.name : user->name,
+                                                  username,
+                                                  input.has_preferences ? input.preferences : user->preferences));
+        }
+        catch (const drogon::orm::IntegrityConstraintViolation &)
+        {
+            if (const auto existing = users.findByUsername(username); existing && existing->id != user_id)
+            {
+                throw DomainError(drogon::k409Conflict, "username_in_use", "This username is already in use");
+            }
+            throw;
+        }
     }
 
 } // namespace moneymate

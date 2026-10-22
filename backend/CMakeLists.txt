@@ -30,9 +30,12 @@ add_library(moneymate_core OBJECT
     src/AuthService.cc
     src/ProfileService.cc
     src/GroupAuthorizationService.cc
+    src/GroupRepository.cc
+    src/GroupService.cc
     src/AuthFilter.cc
     src/AuthController.cc
     src/ProfileController.cc
+    src/GroupController.cc
     src/HealthController.cc
     ${ORM_MODELS}
 )
@@ -54,9 +57,16 @@ if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     add_executable(foundation_unit tests/foundation_test.cc)
     target_link_libraries(foundation_unit PRIVATE moneymate_core)
+    add_executable(groups_unit tests/groups_test.cc)
+    target_link_libraries(groups_unit PRIVATE moneymate_core)
     add_test(NAME foundation_unit
         COMMAND foundation_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME groups_unit
+        COMMAND groups_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME backend_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME groups_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/groups_integration.py
             $<TARGET_FILE:moneymate_server>)
 endif()

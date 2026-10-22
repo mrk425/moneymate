@@ -50,6 +50,7 @@ class Users
         static const std::string _password_hash;
         static const std::string _preferences;
         static const std::string _created_at;
+        static const std::string _username;
     };
 
     static const int primaryKeyNumber;
@@ -155,8 +156,18 @@ class Users
     void setCreatedAt(const std::string &pCreatedAt) noexcept;
     void setCreatedAt(std::string &&pCreatedAt) noexcept;
 
+    /**  For column username  */
+    ///Get the value of the column username, returns the default value if the column is null
+    const std::string &getValueOfUsername() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getUsername() const noexcept;
+    ///Set the value of the column username
+    void setUsername(const std::string &pUsername) noexcept;
+    void setUsername(std::string &&pUsername) noexcept;
+    void setUsernameToNull() noexcept;
 
-    static size_t getColumnNumber() noexcept {  return 6;  }
+
+    static size_t getColumnNumber() noexcept {  return 7;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -184,6 +195,7 @@ class Users
     std::shared_ptr<std::string> passwordHash_;
     std::shared_ptr<std::string> preferences_;
     std::shared_ptr<std::string> createdAt_;
+    std::shared_ptr<std::string> username_;
     struct MetaData
     {
         const std::string colName_;
@@ -195,7 +207,7 @@ class Users
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[6]={ false };
+    bool dirtyFlag_[7]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -242,6 +254,11 @@ class Users
             sql += "created_at,";
             ++parametersCount;
         }
+        if(dirtyFlag_[6])
+        {
+            sql += "username,";
+            ++parametersCount;
+        }
         if(parametersCount > 0)
         {
             sql[sql.length()-1]=')';
@@ -271,6 +288,11 @@ class Users
 
         }
         if(dirtyFlag_[5])
+        {
+            sql.append("?,");
+
+        }
+        if(dirtyFlag_[6])
         {
             sql.append("?,");
 

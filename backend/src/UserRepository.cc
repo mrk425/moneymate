@@ -33,6 +33,7 @@ namespace moneymate
             return {row["id"].as<std::int64_t>(),
                     row["name"].as<std::string>(),
                     row["email"].as<std::string>(),
+                    row["username"].as<std::string>(),
                     row["password_hash"].as<std::string>(),
                     preferences,
                     row["created_at"].as<std::string>()};
@@ -50,7 +51,18 @@ namespace moneymate
     std::optional<UserRecord> UserRepository::findByEmail(const std::string &email) const
     {
         const auto rows = Database::instance().client()->execSqlSync(
-            "SELECT id, name, email, password_hash, preferences, created_at FROM users WHERE email = ?", email);
+            "SELECT id, name, email, username, password_hash, preferences, created_at FROM users WHERE email = ?", email);
+        if (rows.empty())
+            return std::nullopt;
+        return fromRow(rows[0]);
+    }
+
+    std::optional<UserRecord> UserRepository::findByUsername(const std::string &username) const
+    {
+        const auto rows = Database::instance().client()->execSqlSync(
+            "SELECT id, name, email, username, password_hash, preferences, created_at "
+            "FROM users WHERE username = ? COLLATE NOCASE",
+            username);
         if (rows.empty())
             return std::nullopt;
         return fromRow(rows[0]);
@@ -59,27 +71,44 @@ namespace moneymate
     std::optional<UserRecord> UserRepository::findById(std::int64_t id) const
     {
         const auto rows = Database::instance().client()->execSqlSync(
-            "SELECT id, name, email, password_hash, preferences, created_at FROM users WHERE id = ?", id);
+            "SELECT id, name, email, username, password_hash, preferences, created_at FROM users WHERE id = ?", id);
         if (rows.empty())
             return std::nullopt;
         return fromRow(rows[0]);
     }
 
     UserRecord UserRepository::create(const std::string &name, const std::string &email,
-                                      const std::string &password_hash) const
+                                      const std::string &password_hash,
+                                      const std::optional<std::string> &username) const
     {
-        const auto rows = Database::instance().client()->execSqlSync(
-            "INSERT INTO users(name, email, password_hash, preferences, created_at) "
-            "VALUES (?, ?, ?, '{}', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) RETURNING id",
-            name, email, password_hash);
-        return *findById(rows[0]["id"].as<std::int64_t>());
+        auto transaction = Database::instance().transaction();
+        try
+        {
+            const auto next = transaction->execSqlSync("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM users");
+            const auto id = next[0]["id"].as<std::int64_t>();
+            const std::string effective_username = username ? *username : "user_" + std::to_string(id);
+            transaction->execSqlSync(
+                "INSERT INTO users(id, name, email, username, password_hash, preferences, created_at) "
+                "VALUES (?, ?, ?, ?, ?, '{}', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+                id, name, email, effective_username, password_hash);
+            const auto rows = transaction->execSqlSync(
+                "SELECT id, name, email, username, password_hash, preferences, created_at FROM users WHERE id = ?", id);
+            return fromRow(rows[0]);
+        }
+        catch (...)
+        {
+            transaction->rollback();
+            throw;
+        }
     }
 
     UserRecord UserRepository::updateProfile(std::int64_t id, const std::string &name,
+                                             const std::string &username,
                                              const Json::Value &preferences) const
     {
         Database::instance().client()->execSqlSync(
-            "UPDATE users SET name = ?, preferences = ? WHERE id = ?", name, serialize(preferences), id);
+            "UPDATE users SET name = ?, username = ?, preferences = ? WHERE id = ?",
+            name, username, serialize(preferences), id);
         return *findById(id);
     }
 
@@ -90,6 +119,7 @@ namespace moneymate
         value["id"] = Json::Int64(user.id);
         value["name"] = user.name;
         value["email"] = user.email;
+        value["username"] = user.username;
         value["preferences"] = user.preferences;
         value["created_at"] = user.created_at;
         return value;
