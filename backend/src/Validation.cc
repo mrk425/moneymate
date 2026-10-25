@@ -45,6 +45,22 @@ namespace moneymate
             }
         }
 
+        bool isGeneratedUsername(const std::string &username)
+        {
+            constexpr const char *prefix = "user_";
+            if (username.rfind(prefix, 0) != 0 || username.size() == 5)
+                return false;
+            return std::all_of(username.begin() + 5, username.end(),
+                               [](unsigned char character)
+                               { return std::isdigit(character) != 0; });
+        }
+
+        bool isAsciiAlphanumeric(unsigned char character)
+        {
+            return (character >= 'a' && character <= 'z') ||
+                   (character >= '0' && character <= '9');
+        }
+
     } // namespace
 
     std::string validateName(const std::string &name)
@@ -74,9 +90,32 @@ namespace moneymate
         return normalized;
     }
 
+    std::string validateUsername(const std::string &username, bool allow_generated)
+    {
+        std::string normalized = trim(username);
+        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+                       [](unsigned char character)
+                       { return static_cast<char>(std::tolower(character)); });
+        const bool valid_characters = std::all_of(normalized.begin(), normalized.end(),
+                                                  [](unsigned char character)
+                                                  { return isAsciiAlphanumeric(character) || character == '_'; });
+        if (normalized.size() < 3 || normalized.size() > 30 ||
+            !isAsciiAlphanumeric(static_cast<unsigned char>(normalized.front())) || !valid_characters)
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_username",
+                              "Username must be 3 to 30 letters, numbers, or underscores and start with a letter or number");
+        }
+        if (!allow_generated && isGeneratedUsername(normalized))
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_username",
+                              "Usernames matching user_<digits> are reserved");
+        }
+        return normalized;
+    }
+
     RegistrationInput validateRegistration(const Json::Value &json)
     {
-        requireOnlyFields(json, {"name", "email", "password"});
+        requireOnlyFields(json, {"name", "email", "password", "username"});
         if (!json.isMember("name") || !json["name"].isString() ||
             !json.isMember("email") || !json["email"].isString() ||
             !json.isMember("password") || !json["password"].isString())
@@ -85,7 +124,14 @@ namespace moneymate
         }
         RegistrationInput input{validateName(json["name"].asString()),
                                 validateEmail(json["email"].asString()),
-                                json["password"].asString()};
+                                json["password"].asString(),
+                                std::nullopt};
+        if (json.isMember("username"))
+        {
+            if (!json["username"].isString())
+                throw DomainError(drogon::k400BadRequest, "invalid_username", "Username must be a string");
+            input.username = validateUsername(json["username"].asString());
+        }
         if (input.password.size() < 12 || input.password.size() > 72 ||
             input.password.find('\0') != std::string::npos)
         {
@@ -97,7 +143,7 @@ namespace moneymate
 
     ProfileInput validateProfile(const Json::Value &json)
     {
-        requireOnlyFields(json, {"name", "preferences"});
+        requireOnlyFields(json, {"name", "username", "preferences"});
         ProfileInput input;
         if (json.isMember("name"))
         {
@@ -105,6 +151,13 @@ namespace moneymate
                 throw DomainError(drogon::k400BadRequest, "invalid_name", "Name must be a string");
             input.has_name = true;
             input.name = validateName(json["name"].asString());
+        }
+        if (json.isMember("username"))
+        {
+            if (!json["username"].isString())
+                throw DomainError(drogon::k400BadRequest, "invalid_username", "Username must be a string");
+            input.has_username = true;
+            input.username = validateUsername(json["username"].asString());
         }
         if (json.isMember("preferences"))
         {
@@ -115,9 +168,45 @@ namespace moneymate
             input.has_preferences = true;
             input.preferences = json["preferences"];
         }
-        if (!input.has_name && !input.has_preferences)
+        if (!input.has_name && !input.has_username && !input.has_preferences)
         {
-            throw DomainError(drogon::k400BadRequest, "invalid_request", "Provide name or preferences");
+            throw DomainError(drogon::k400BadRequest, "invalid_request", "Provide name, username, or preferences");
+        }
+        return input;
+    }
+
+    GroupCreateInput validateGroupCreate(const Json::Value &json)
+    {
+        requireOnlyFields(json, {"name"});
+        if (!json.isMember("name") || !json["name"].isString())
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_request", "Name is required and must be a string");
+        }
+        return {validateName(json["name"].asString())};
+    }
+
+    MemberLookupInput validateMemberLookup(const Json::Value &json)
+    {
+        requireOnlyFields(json, {"email", "username"});
+        const bool has_email = json.isMember("email");
+        const bool has_username = json.isMember("username");
+        if (has_email == has_username)
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_member_identifier",
+                              "Provide exactly one of email or username");
+        }
+        MemberLookupInput input;
+        if (has_email)
+        {
+            if (!json["email"].isString())
+                throw DomainError(drogon::k400BadRequest, "invalid_email", "Email must be a string");
+            input.email = validateEmail(json["email"].asString());
+        }
+        else
+        {
+            if (!json["username"].isString())
+                throw DomainError(drogon::k400BadRequest, "invalid_username", "Username must be a string");
+            input.username = validateUsername(json["username"].asString(), true);
         }
         return input;
     }

@@ -38,11 +38,15 @@ namespace moneymate
         {
             throw DomainError(drogon::k409Conflict, "email_in_use", "An account with this email already exists");
         }
+        if (input.username && users.findByUsername(*input.username))
+        {
+            throw DomainError(drogon::k409Conflict, "username_in_use", "This username is already in use");
+        }
         const std::string hash = hashPassword(input.password);
         UserRecord created;
         try
         {
-            created = users.create(input.name, input.email, hash);
+            created = users.create(input.name, input.email, hash, input.username);
         }
         catch (const drogon::orm::IntegrityConstraintViolation &)
         {
@@ -50,6 +54,10 @@ namespace moneymate
             if (users.findByEmail(input.email))
             {
                 throw DomainError(drogon::k409Conflict, "email_in_use", "An account with this email already exists");
+            }
+            if (input.username && users.findByUsername(*input.username))
+            {
+                throw DomainError(drogon::k409Conflict, "username_in_use", "This username is already in use");
             }
             throw;
         }

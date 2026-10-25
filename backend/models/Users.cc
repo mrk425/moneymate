@@ -19,6 +19,7 @@ const std::string Users::Cols::_email = "email";
 const std::string Users::Cols::_password_hash = "password_hash";
 const std::string Users::Cols::_preferences = "preferences";
 const std::string Users::Cols::_created_at = "created_at";
+const std::string Users::Cols::_username = "username";
 const std::string Users::primaryKeyName = "id";
 const bool Users::hasPrimaryKey = true;
 const std::string Users::tableName = "users";
@@ -29,7 +30,8 @@ const std::vector<typename Users::MetaData> Users::metaData_={
 {"email","std::string","text",0,0,0,1},
 {"password_hash","std::string","text",0,0,0,1},
 {"preferences","std::string","text",0,0,0,1},
-{"created_at","std::string","text",0,0,0,1}
+{"created_at","std::string","text",0,0,0,1},
+{"username","std::string","text",0,0,0,0}
 };
 const std::string &Users::getColumnName(size_t index) noexcept(false)
 {
@@ -64,11 +66,15 @@ Users::Users(const Row &r, const ssize_t indexOffset) noexcept
         {
             createdAt_=std::make_shared<std::string>(r["created_at"].as<std::string>());
         }
+        if(!r["username"].isNull())
+        {
+            username_=std::make_shared<std::string>(r["username"].as<std::string>());
+        }
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 6 > r.size())
+        if(offset + 7 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -104,13 +110,18 @@ Users::Users(const Row &r, const ssize_t indexOffset) noexcept
         {
             createdAt_=std::make_shared<std::string>(r[index].as<std::string>());
         }
+        index = offset + 6;
+        if(!r[index].isNull())
+        {
+            username_=std::make_shared<std::string>(r[index].as<std::string>());
+        }
     }
 
 }
 
 Users::Users(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 6)
+    if(pMasqueradingVector.size() != 7)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -161,6 +172,14 @@ Users::Users(const Json::Value &pJson, const std::vector<std::string> &pMasquera
         if(!pJson[pMasqueradingVector[5]].isNull())
         {
             createdAt_=std::make_shared<std::string>(pJson[pMasqueradingVector[5]].asString());
+        }
+    }
+    if(!pMasqueradingVector[6].empty() && pJson.isMember(pMasqueradingVector[6]))
+    {
+        dirtyFlag_[6] = true;
+        if(!pJson[pMasqueradingVector[6]].isNull())
+        {
+            username_=std::make_shared<std::string>(pJson[pMasqueradingVector[6]].asString());
         }
     }
 }
@@ -215,12 +234,20 @@ Users::Users(const Json::Value &pJson) noexcept(false)
             createdAt_=std::make_shared<std::string>(pJson["created_at"].asString());
         }
     }
+    if(pJson.isMember("username"))
+    {
+        dirtyFlag_[6]=true;
+        if(!pJson["username"].isNull())
+        {
+            username_=std::make_shared<std::string>(pJson["username"].asString());
+        }
+    }
 }
 
 void Users::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 6)
+    if(pMasqueradingVector.size() != 7)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -272,6 +299,14 @@ void Users::updateByMasqueradedJson(const Json::Value &pJson,
             createdAt_=std::make_shared<std::string>(pJson[pMasqueradingVector[5]].asString());
         }
     }
+    if(!pMasqueradingVector[6].empty() && pJson.isMember(pMasqueradingVector[6]))
+    {
+        dirtyFlag_[6] = true;
+        if(!pJson[pMasqueradingVector[6]].isNull())
+        {
+            username_=std::make_shared<std::string>(pJson[pMasqueradingVector[6]].asString());
+        }
+    }
 }
 
 void Users::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -321,6 +356,14 @@ void Users::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["created_at"].isNull())
         {
             createdAt_=std::make_shared<std::string>(pJson["created_at"].asString());
+        }
+    }
+    if(pJson.isMember("username"))
+    {
+        dirtyFlag_[6] = true;
+        if(!pJson["username"].isNull())
+        {
+            username_=std::make_shared<std::string>(pJson["username"].asString());
         }
     }
 }
@@ -462,6 +505,33 @@ void Users::setCreatedAt(std::string &&pCreatedAt) noexcept
     dirtyFlag_[5] = true;
 }
 
+const std::string &Users::getValueOfUsername() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(username_)
+        return *username_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &Users::getUsername() const noexcept
+{
+    return username_;
+}
+void Users::setUsername(const std::string &pUsername) noexcept
+{
+    username_ = std::make_shared<std::string>(pUsername);
+    dirtyFlag_[6] = true;
+}
+void Users::setUsername(std::string &&pUsername) noexcept
+{
+    username_ = std::make_shared<std::string>(std::move(pUsername));
+    dirtyFlag_[6] = true;
+}
+void Users::setUsernameToNull() noexcept
+{
+    username_.reset();
+    dirtyFlag_[6] = true;
+}
+
 void Users::updateId(const uint64_t id)
 {
     id_ = std::make_shared<int64_t>(static_cast<int64_t>(id));
@@ -474,7 +544,8 @@ const std::vector<std::string> &Users::insertColumns() noexcept
         "email",
         "password_hash",
         "preferences",
-        "created_at"
+        "created_at",
+        "username"
     };
     return inCols;
 }
@@ -536,6 +607,17 @@ void Users::outputArgs(drogon::orm::internal::SqlBinder &binder) const
             binder << nullptr;
         }
     }
+    if(dirtyFlag_[6])
+    {
+        if(getUsername())
+        {
+            binder << getValueOfUsername();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
 }
 
 const std::vector<std::string> Users::updateColumns() const
@@ -560,6 +642,10 @@ const std::vector<std::string> Users::updateColumns() const
     if(dirtyFlag_[5])
     {
         ret.push_back(getColumnName(5));
+    }
+    if(dirtyFlag_[6])
+    {
+        ret.push_back(getColumnName(6));
     }
     return ret;
 }
@@ -621,6 +707,17 @@ void Users::updateArgs(drogon::orm::internal::SqlBinder &binder) const
             binder << nullptr;
         }
     }
+    if(dirtyFlag_[6])
+    {
+        if(getUsername())
+        {
+            binder << getValueOfUsername();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
 }
 Json::Value Users::toJson() const
 {
@@ -673,6 +770,14 @@ Json::Value Users::toJson() const
     {
         ret["created_at"]=Json::Value();
     }
+    if(getUsername())
+    {
+        ret["username"]=getValueOfUsername();
+    }
+    else
+    {
+        ret["username"]=Json::Value();
+    }
     return ret;
 }
 
@@ -685,7 +790,7 @@ Json::Value Users::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 6)
+    if(pMasqueradingVector.size() == 7)
     {
         if(!pMasqueradingVector[0].empty())
         {
@@ -753,6 +858,17 @@ Json::Value Users::toMasqueradedJson(
                 ret[pMasqueradingVector[5]]=Json::Value();
             }
         }
+        if(!pMasqueradingVector[6].empty())
+        {
+            if(getUsername())
+            {
+                ret[pMasqueradingVector[6]]=getValueOfUsername();
+            }
+            else
+            {
+                ret[pMasqueradingVector[6]]=Json::Value();
+            }
+        }
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -803,6 +919,14 @@ Json::Value Users::toMasqueradedJson(
     else
     {
         ret["created_at"]=Json::Value();
+    }
+    if(getUsername())
+    {
+        ret["username"]=getValueOfUsername();
+    }
+    else
+    {
+        ret["username"]=Json::Value();
     }
     return ret;
 }
@@ -859,13 +983,18 @@ bool Users::validateJsonForCreation(const Json::Value &pJson, std::string &err)
         err="The created_at column cannot be null";
         return false;
     }
+    if(pJson.isMember("username"))
+    {
+        if(!validJsonOfField(6, "username", pJson["username"], err, true))
+            return false;
+    }
     return true;
 }
 bool Users::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                const std::vector<std::string> &pMasqueradingVector,
                                                std::string &err)
 {
-    if(pMasqueradingVector.size() != 6)
+    if(pMasqueradingVector.size() != 7)
     {
         err = "Bad masquerading vector";
         return false;
@@ -939,6 +1068,14 @@ bool Users::validateMasqueradedJsonForCreation(const Json::Value &pJson,
             return false;
         }
       }
+      if(!pMasqueradingVector[6].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[6]))
+          {
+              if(!validJsonOfField(6, pMasqueradingVector[6], pJson[pMasqueradingVector[6]], err, true))
+                  return false;
+          }
+      }
     }
     catch(const Json::LogicError &e)
     {
@@ -984,13 +1121,18 @@ bool Users::validateJsonForUpdate(const Json::Value &pJson, std::string &err)
         if(!validJsonOfField(5, "created_at", pJson["created_at"], err, false))
             return false;
     }
+    if(pJson.isMember("username"))
+    {
+        if(!validJsonOfField(6, "username", pJson["username"], err, false))
+            return false;
+    }
     return true;
 }
 bool Users::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                              const std::vector<std::string> &pMasqueradingVector,
                                              std::string &err)
 {
-    if(pMasqueradingVector.size() != 6)
+    if(pMasqueradingVector.size() != 7)
     {
         err = "Bad masquerading vector";
         return false;
@@ -1029,6 +1171,11 @@ bool Users::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
       if(!pMasqueradingVector[5].empty() && pJson.isMember(pMasqueradingVector[5]))
       {
           if(!validJsonOfField(5, pMasqueradingVector[5], pJson[pMasqueradingVector[5]], err, false))
+              return false;
+      }
+      if(!pMasqueradingVector[6].empty() && pJson.isMember(pMasqueradingVector[6]))
+      {
+          if(!validJsonOfField(6, pMasqueradingVector[6], pJson[pMasqueradingVector[6]], err, false))
               return false;
       }
     }
@@ -1116,6 +1263,17 @@ bool Users::validJsonOfField(size_t index,
             {
                 err="The " + fieldName + " column cannot be null";
                 return false;
+            }
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+            break;
+        case 6:
+            if(pJson.isNull())
+            {
+                return true;
             }
             if(!pJson.isString())
             {
