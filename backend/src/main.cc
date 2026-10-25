@@ -26,7 +26,13 @@ int main(int argc, char **argv)
         // Used by the ORM regeneration script to prepare the schema without starting HTTP.
         if (argc == 2 && std::string(argv[1]) == "--migrate-only")
             return 0;
-        drogon::app().addListener(config.bind_host, config.port).setThreadNum(2).run();
+        // INFO logs are written to the process console, which Docker exposes via
+        // `docker logs`. Never include passwords, bearer tokens, or request bodies.
+        drogon::app()
+            .setLogLevel(trantor::Logger::kInfo)
+            .addListener(config.bind_host, config.port)
+            .setThreadNum(2)
+            .run();
         return 0;
     }
     catch (const std::exception &error)

@@ -6,6 +6,7 @@
 #include "moneymate/UserRepository.h"
 
 #include <drogon/orm/Exception.h>
+#include <trantor/utils/Logger.h>
 
 namespace moneymate
 {
@@ -103,6 +104,9 @@ namespace moneymate
                 duplicateMember();
             throw;
         }
+        LOG_INFO << "group.member_added group_id=" << group_id
+                 << " user_id=" << user->id
+                 << " actor_user_id=" << requester_user_id;
         return memberJson(*user);
     }
 

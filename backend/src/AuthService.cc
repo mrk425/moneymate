@@ -12,6 +12,7 @@ This file handles registration and login it does the following:
 #include "moneymate/UserRepository.h"
 
 #include <drogon/orm/Exception.h>
+#include <trantor/utils/Logger.h>
 
 namespace moneymate
 {
@@ -61,6 +62,7 @@ namespace moneymate
             }
             throw;
         }
+        LOG_INFO << "auth.registration_succeeded user_id=" << created.id;
         return session(created);
     }
 
@@ -71,6 +73,7 @@ namespace moneymate
         {
             throw DomainError(drogon::k401Unauthorized, "invalid_credentials", "Invalid email or password");
         }
+        LOG_INFO << "auth.login_succeeded user_id=" << user->id;
         return session(*user);
     }
 
