@@ -15,6 +15,7 @@ It normalizes the following inputs:
 #include <algorithm>
 #include <cctype>
 #include <limits>
+#include <unordered_set>
 
 namespace moneymate
 {
@@ -59,6 +60,19 @@ namespace moneymate
         {
             return (character >= 'a' && character <= 'z') ||
                    (character >= '0' && character <= '9');
+        }
+
+        std::int64_t positiveUserId(const Json::Value &value)
+        {
+            if ((!value.isInt64() && !value.isUInt64()) ||
+                (value.isUInt64() &&
+                 value.asUInt64() > static_cast<Json::UInt64>(std::numeric_limits<std::int64_t>::max())) ||
+                value.asInt64() <= 0)
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_user_id",
+                                  "User IDs must be positive integers");
+            }
+            return value.asInt64();
         }
 
     } // namespace
@@ -207,6 +221,94 @@ namespace moneymate
             if (!json["username"].isString())
                 throw DomainError(drogon::k400BadRequest, "invalid_username", "Username must be a string");
             input.username = validateUsername(json["username"].asString(), true);
+        }
+        return input;
+    }
+
+    ExpenseCreateInput validateExpenseCreate(const Json::Value &json)
+    {
+        requireOnlyFields(json, {"title", "description", "amount_cents", "paid_by_user_id", "splits"});
+        if (!json.isMember("title") || !json["title"].isString())
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_title",
+                              "Title is required and must be a string");
+        }
+        auto title = trim(json["title"].asString());
+        if (title.empty() || title.size() > 100)
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_title",
+                              "Title must be 1 to 100 characters");
+        }
+
+        std::string description;
+        if (json.isMember("description"))
+        {
+            if (!json["description"].isString())
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_description",
+                                  "Description must be a string");
+            }
+            description = trim(json["description"].asString());
+            if (description.size() > 1000)
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_description",
+                                  "Description must be at most 1000 characters");
+            }
+        }
+
+        if (!json.isMember("amount_cents"))
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_money",
+                              "amount_cents must be positive integer cents");
+        }
+        if (!json.isMember("paid_by_user_id"))
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_user_id",
+                              "paid_by_user_id is required");
+        }
+        if (!json.isMember("splits") || !json["splits"].isArray() || json["splits"].empty())
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_splits",
+                              "splits must be a nonempty array");
+        }
+
+        ExpenseCreateInput input{std::move(title), std::move(description),
+                                 positiveCents(json["amount_cents"], "amount_cents"),
+                                 positiveUserId(json["paid_by_user_id"]), {}};
+        std::unordered_set<std::int64_t> participants;
+        std::int64_t split_total = 0;
+        for (const auto &split : json["splits"])
+        {
+            requireOnlyFields(split, {"user_id", "share_amount_cents"});
+            if (!split.isMember("user_id"))
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_user_id",
+                                  "Each split requires a user_id");
+            }
+            if (!split.isMember("share_amount_cents"))
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_money",
+                                  "share_amount_cents must be positive integer cents");
+            }
+            const auto user_id = positiveUserId(split["user_id"]);
+            const auto share = positiveCents(split["share_amount_cents"], "share_amount_cents");
+            if (!participants.insert(user_id).second)
+            {
+                throw DomainError(drogon::k422UnprocessableEntity, "duplicate_split_participant",
+                                  "Each split participant must appear only once");
+            }
+            if (split_total > std::numeric_limits<std::int64_t>::max() - share)
+            {
+                throw DomainError(drogon::k422UnprocessableEntity, "split_total_overflow",
+                                  "The split total exceeds the supported range");
+            }
+            split_total += share;
+            input.splits.push_back({user_id, share});
+        }
+        if (split_total != input.amount_cents)
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "split_total_mismatch",
+                              "Split amounts must add up exactly to amount_cents");
         }
         return input;
     }
