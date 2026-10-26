@@ -1,3 +1,8 @@
+/*
+This file implements group business rules, authorization, response serialization, user
+lookup, duplicate-member handling, and successful member-addition logging.
+*/
+
 #include "moneymate/GroupService.h"
 
 #include "moneymate/Errors.h"

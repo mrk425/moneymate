@@ -1,3 +1,8 @@
+/*
+This file implements group persistence using SQLite, including transactional group creation,
+creator membership, paginated group queries, member lookup, and member insertion.
+*/
+
 #include "moneymate/GroupRepository.h"
 
 #include "moneymate/Database.h"

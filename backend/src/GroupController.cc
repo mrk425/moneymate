@@ -1,3 +1,8 @@
+/*
+This file handles group and membership HTTP requests, including JSON parsing, pagination,
+authenticated requester lookup, service calls, and standardized error responses.
+*/
+
 #include "moneymate/GroupController.h"
 
 #include "moneymate/Errors.h"
