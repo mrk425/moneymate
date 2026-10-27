@@ -13,6 +13,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <unistd.h>
 
@@ -241,9 +242,9 @@ int main(int argc, char **argv)
 
         // Tampered database paths never escape the upload root.
         const auto good_path = receiptPath(second_expense);
-        for (const std::string tampered : {"../outside.png", (directory / "outside.png").string(),
-                                           "%2e%2e%2foutside.png", "sub/" + good_path,
-                                           "./" + good_path, good_path + "/", ""})
+        for (const auto &tampered : std::vector<std::string>{
+                 "../outside.png", (directory / "outside.png").string(), "%2e%2e%2foutside.png",
+                 "sub/" + good_path, "./" + good_path, good_path + "/", ""})
         {
             setReceiptPath(second_expense, tampered);
             expectError([&] { storage.download(1, group.id, second_expense); },
