@@ -3,6 +3,7 @@
 #include "moneymate/Validation.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,15 @@ class ExpenseRepository {
     std::vector<ExpenseRecord> listForGroup(std::int64_t group_id,
                                             std::int64_t page,
                                             std::int64_t page_size) const;
+
+    // Empty when the expense does not exist in this group; otherwise its stored receipt path.
+    std::optional<std::optional<std::string>> findReceiptPath(std::int64_t group_id,
+                                                               std::int64_t expense_id) const;
+    // Sets receipt_path only if it still equals expected_path; false means it changed meanwhile.
+    bool replaceReceiptPath(std::int64_t group_id,
+                            std::int64_t expense_id,
+                            const std::optional<std::string>& expected_path,
+                            const std::string& new_path) const;
 };
 
 }  // namespace moneymate

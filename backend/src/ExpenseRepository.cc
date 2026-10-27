@@ -95,4 +95,35 @@ namespace moneymate
         return expenses;
     }
 
+    std::optional<std::optional<std::string>> ExpenseRepository::findReceiptPath(
+        std::int64_t group_id, std::int64_t expense_id) const
+    {
+        // Scoping by group_id makes an expense from another group look nonexistent.
+        const auto rows = Database::instance().client()->execSqlSync(
+            "SELECT receipt_path FROM expenses WHERE id = ? AND group_id = ?", expense_id, group_id);
+        if (rows.empty())
+            return std::nullopt;
+        if (rows[0]["receipt_path"].isNull())
+            return std::optional<std::string>{};
+        return std::optional<std::string>{rows[0]["receipt_path"].as<std::string>()};
+    }
+
+    bool ExpenseRepository::replaceReceiptPath(std::int64_t group_id,
+                                               std::int64_t expense_id,
+                                               const std::optional<std::string> &expected_path,
+                                               const std::string &new_path) const
+    {
+        // Compare-and-set so two concurrent uploads cannot orphan each other's files.
+        const auto result = expected_path
+                                ? Database::instance().client()->execSqlSync(
+                                      "UPDATE expenses SET receipt_path = ? "
+                                      "WHERE id = ? AND group_id = ? AND receipt_path = ?",
+                                      new_path, expense_id, group_id, *expected_path)
+                                : Database::instance().client()->execSqlSync(
+                                      "UPDATE expenses SET receipt_path = ? "
+                                      "WHERE id = ? AND group_id = ? AND receipt_path IS NULL",
+                                      new_path, expense_id, group_id);
+        return result.affectedRows() == 1;
+    }
+
 } // namespace moneymate
