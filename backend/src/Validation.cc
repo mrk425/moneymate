@@ -313,6 +313,31 @@ namespace moneymate
         return input;
     }
 
+    SettlementCreateInput validateSettlementCreate(const Json::Value &json)
+    {
+        requireOnlyFields(json, {"from_user_id", "to_user_id", "amount_cents"});
+        if (!json.isMember("from_user_id") || !json.isMember("to_user_id"))
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_user_id",
+                              "from_user_id and to_user_id are required");
+        }
+        if (!json.isMember("amount_cents"))
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_money",
+                              "amount_cents must be positive integer cents");
+        }
+
+        SettlementCreateInput input{positiveUserId(json["from_user_id"]),
+                                    positiveUserId(json["to_user_id"]),
+                                    positiveCents(json["amount_cents"], "amount_cents")};
+        if (input.from_user_id == input.to_user_id)
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "self_settlement",
+                              "A settlement must be between two different users");
+        }
+        return input;
+    }
+
     std::int64_t positiveCents(const Json::Value &value, const std::string &field)
     {
         // Financial writes use integer cents so clients cannot send rounded floats.

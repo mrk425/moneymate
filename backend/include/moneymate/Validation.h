@@ -47,11 +47,18 @@ struct ExpenseCreateInput {
     std::vector<ExpenseSplitInput> splits;
 };
 
+struct SettlementCreateInput {
+    std::int64_t from_user_id;
+    std::int64_t to_user_id;
+    std::int64_t amount_cents;
+};
+
 RegistrationInput validateRegistration(const Json::Value& json);
 ProfileInput validateProfile(const Json::Value& json);
 GroupCreateInput validateGroupCreate(const Json::Value& json);
 MemberLookupInput validateMemberLookup(const Json::Value& json);
 ExpenseCreateInput validateExpenseCreate(const Json::Value& json);
+SettlementCreateInput validateSettlementCreate(const Json::Value& json);
 std::string validateEmail(const std::string& email);
 std::string validateName(const std::string& name);
 std::string validateUsername(const std::string& username, bool allow_generated = false);

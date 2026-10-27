@@ -34,11 +34,16 @@ add_library(moneymate_core OBJECT
     src/GroupService.cc
     src/ExpenseRepository.cc
     src/ExpenseService.cc
+    src/SettlementRepository.cc
+    src/BalanceService.cc
+    src/SettlementService.cc
     src/AuthFilter.cc
     src/AuthController.cc
     src/ProfileController.cc
     src/GroupController.cc
     src/ExpenseController.cc
+    src/BalanceController.cc
+    src/SettlementController.cc
     src/HealthController.cc
     ${ORM_MODELS}
 )
@@ -64,12 +69,16 @@ if(BUILD_TESTING)
     target_link_libraries(groups_unit PRIVATE moneymate_core)
     add_executable(expenses_unit tests/expenses_test.cc)
     target_link_libraries(expenses_unit PRIVATE moneymate_core)
+    add_executable(balances_unit tests/balances_test.cc)
+    target_link_libraries(balances_unit PRIVATE moneymate_core)
     add_test(NAME foundation_unit
         COMMAND foundation_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME groups_unit
         COMMAND groups_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME expenses_unit
         COMMAND expenses_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME balances_unit
+        COMMAND balances_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME backend_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py
             $<TARGET_FILE:moneymate_server>)
@@ -78,5 +87,8 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME expenses_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/expenses_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME balances_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/balances_integration.py
             $<TARGET_FILE:moneymate_server>)
 endif()
