@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace moneymate {
 
@@ -33,10 +34,24 @@ struct MemberLookupInput {
     std::optional<std::string> username;
 };
 
+struct ExpenseSplitInput {
+    std::int64_t user_id;
+    std::int64_t share_amount_cents;
+};
+
+struct ExpenseCreateInput {
+    std::string title;
+    std::string description;
+    std::int64_t amount_cents;
+    std::int64_t paid_by_user_id;
+    std::vector<ExpenseSplitInput> splits;
+};
+
 RegistrationInput validateRegistration(const Json::Value& json);
 ProfileInput validateProfile(const Json::Value& json);
 GroupCreateInput validateGroupCreate(const Json::Value& json);
 MemberLookupInput validateMemberLookup(const Json::Value& json);
+ExpenseCreateInput validateExpenseCreate(const Json::Value& json);
 std::string validateEmail(const std::string& email);
 std::string validateName(const std::string& name);
 std::string validateUsername(const std::string& username, bool allow_generated = false);

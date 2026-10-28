@@ -32,10 +32,13 @@ add_library(moneymate_core OBJECT
     src/GroupAuthorizationService.cc
     src/GroupRepository.cc
     src/GroupService.cc
+    src/ExpenseRepository.cc
+    src/ExpenseService.cc
     src/AuthFilter.cc
     src/AuthController.cc
     src/ProfileController.cc
     src/GroupController.cc
+    src/ExpenseController.cc
     src/HealthController.cc
     ${ORM_MODELS}
 )
@@ -59,14 +62,21 @@ if(BUILD_TESTING)
     target_link_libraries(foundation_unit PRIVATE moneymate_core)
     add_executable(groups_unit tests/groups_test.cc)
     target_link_libraries(groups_unit PRIVATE moneymate_core)
+    add_executable(expenses_unit tests/expenses_test.cc)
+    target_link_libraries(expenses_unit PRIVATE moneymate_core)
     add_test(NAME foundation_unit
         COMMAND foundation_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME groups_unit
         COMMAND groups_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME expenses_unit
+        COMMAND expenses_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME backend_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME groups_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/groups_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME expenses_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/expenses_integration.py
             $<TARGET_FILE:moneymate_server>)
 endif()

@@ -1,3 +1,13 @@
+/*
+This file tests group repository behavior the tests include:
+- creator membership
+- duplicate group
+- names
+- pagination
+- group isolation
+- rollback when membership insertion fails
+*/
+
 #include "moneymate/Database.h"
 #include "moneymate/GroupRepository.h"
 

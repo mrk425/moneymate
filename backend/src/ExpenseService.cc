@@ -1,0 +1,86 @@
+/*
+This file enforces expense authorization and membership rules, uses the repository to save
+the expense and all splits in one transaction, and builds the JSON response.
+*/
+
+#include "moneymate/ExpenseService.h"
+
+#include "moneymate/Errors.h"
+#include "moneymate/ExpenseRepository.h"
+#include "moneymate/GroupAuthorizationService.h"
+#include "moneymate/GroupRepository.h"
+
+#include <unordered_set>
+
+namespace moneymate
+{
+    namespace
+    {
+        Json::Value expenseJson(const ExpenseRecord &expense)
+        {
+            Json::Value value(Json::objectValue);
+            value["id"] = Json::Int64(expense.id);
+            value["group_id"] = Json::Int64(expense.group_id);
+            value["title"] = expense.title;
+            value["description"] = expense.description;
+            value["amount_cents"] = Json::Int64(expense.amount_cents);
+            value["paid_by_user_id"] = Json::Int64(expense.paid_by_user_id);
+            value["created_at"] = expense.created_at;
+            value["splits"] = Json::Value(Json::arrayValue);
+            for (const auto &split : expense.splits)
+            {
+                Json::Value split_json(Json::objectValue);
+                split_json["user_id"] = Json::Int64(split.user_id);
+                split_json["share_amount_cents"] = Json::Int64(split.share_amount_cents);
+                value["splits"].append(std::move(split_json));
+            }
+            return value;
+        }
+    } // namespace
+
+    Json::Value ExpenseService::create(std::int64_t requester_user_id,
+                                       std::int64_t group_id,
+                                       const ExpenseCreateInput &input) const
+    {
+        GroupAuthorizationService().requireMember(group_id, requester_user_id);
+
+        std::unordered_set<std::int64_t> member_ids;
+        for (const auto &member : GroupRepository().listMembers(group_id))
+            member_ids.insert(member.id);
+        if (!member_ids.contains(input.paid_by_user_id))
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "payer_not_group_member",
+                              "The payer must be a member of the group");
+        }
+        for (const auto &split : input.splits)
+        {
+            if (!member_ids.contains(split.user_id))
+            {
+                throw DomainError(drogon::k422UnprocessableEntity, "participant_not_group_member",
+                                  "Every split participant must be a member of the group");
+            }
+        }
+        if (requester_user_id != input.paid_by_user_id)
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "payer_mismatch",
+                              "The requester must be the expense payer");
+        }
+        return expenseJson(ExpenseRepository().create(group_id, input));
+    }
+
+    Json::Value ExpenseService::list(std::int64_t requester_user_id,
+                                     std::int64_t group_id,
+                                     std::int64_t page,
+                                     std::int64_t page_size) const
+    {
+        GroupAuthorizationService().requireMember(group_id, requester_user_id);
+        Json::Value response(Json::objectValue);
+        response["items"] = Json::Value(Json::arrayValue);
+        for (const auto &expense : ExpenseRepository().listForGroup(group_id, page, page_size))
+            response["items"].append(expenseJson(expense));
+        response["page"] = Json::Int64(page);
+        response["page_size"] = Json::Int64(page_size);
+        return response;
+    }
+
+} // namespace moneymate
