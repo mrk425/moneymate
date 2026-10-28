@@ -1,0 +1,161 @@
+# Shared Expenses API — Balances and Settlements
+
+All routes require `Authorization: Bearer <token>`. Money is always integer cents.
+Errors use the standard envelope `{ "error": { "code": "...", "message": "..." } }`.
+
+## GET /api/v1/groups/{group_id}/balances
+
+Returns one net balance per group member, ordered by `user_id`.
+
+```
+net_cents = paid_cents - share_cents + settlements_sent_cents - settlements_received_cents
+```
+
+Paying off a debt raises the sender's balance toward zero. Receiving a payment lowers the
+recipient's balance, because less is still owed to them.
+
+- `net_cents > 0`: the member should **receive** money.
+- `net_cents < 0`: the member **owes** money.
+- The `net_cents` values across a group always sum to zero.
+
+The component totals are returned so clients can audit how each balance was calculated.
+This list is not paginated, because a group's member list is small.
+
+**200 OK**
+
+```json
+{
+  "group_id": 7,
+  "items": [
+    {
+      "user_id": 1,
+      "username": "payer",
+      "name": "Payer",
+      "paid_cents": 100,
+      "share_cents": 34,
+      "settlements_received_cents": 33,
+      "settlements_sent_cents": 0,
+      "net_cents": 33
+    }
+  ]
+}
+```
+
+| Status | Code | When |
+|---:|---|---|
+| 401 | `missing_token` / `invalid_token` | No or bad bearer token |
+| 403 | `not_group_member` | Requester is not in the group |
+| 404 | `group_not_found` | Group does not exist |
+
+## POST /api/v1/groups/{group_id}/settlements
+
+Records that `from_user_id` paid `to_user_id`. The requester must be the sender.
+A settlement raises the sender's balance and lowers the recipient's balance by `amount_cents`.
+Overpaying is allowed and simply flips the balance direction.
+
+Settlements are **immutable**. There are no edit or delete routes, and a settlement
+never modifies expense or split rows.
+
+**Request**
+
+```json
+{ "from_user_id": 2, "to_user_id": 1, "amount_cents": 33 }
+```
+
+All three fields are required. Any other field is rejected.
+
+**201 Created**
+
+```json
+{
+  "id": 1,
+  "group_id": 7,
+  "from_user_id": 2,
+  "to_user_id": 1,
+  "amount_cents": 33,
+  "created_at": "2026-10-27T12:00:00Z"
+}
+```
+
+| Status | Code | When |
+|---:|---|---|
+| 400 | `invalid_json` | Body is not a JSON object |
+| 400 | `unknown_field` | Body contains an unsupported field |
+| 400 | `invalid_user_id` | A user ID is missing or not a positive integer |
+| 400 | `invalid_money` | `amount_cents` is missing, non-positive, fractional, or not a number |
+| 401 | `missing_token` / `invalid_token` | No or bad bearer token |
+| 403 | `not_group_member` | Requester is not in the group |
+| 404 | `group_not_found` | Group does not exist |
+| 422 | `self_settlement` | `from_user_id` equals `to_user_id` |
+| 422 | `from_user_not_group_member` | Sender is not in the group |
+| 422 | `to_user_not_group_member` | Recipient is not in the group |
+| 422 | `sender_mismatch` | Requester is not `from_user_id` |
+
+# Shared Expenses API — Receipts
+
+Any member of the group can upload or download the receipt for an expense in that group.
+Each expense has at most one receipt, and uploading again replaces it.
+
+**Agreed policy**
+
+| Rule | Value |
+|---|---|
+| Form field | `file` (exactly one file part) |
+| Allowed types | `image/jpeg` (`.jpg`, `.jpeg`), `image/png` (`.png`), `application/pdf` (`.pdf`) |
+| Extension | Must match the part's `Content-Type` (case-insensitive) |
+| Content | The file's first bytes must match the type (JPEG, PNG, or PDF signature) |
+| Max size | 5 MB (5,242,880 bytes), checked on the bytes actually received |
+
+The server stores the file under a random name. The client's filename and any path in it
+are ignored, and API responses never include a storage path.
+
+## POST /api/v1/groups/{group_id}/expenses/{expense_id}/receipt
+
+`Content-Type: multipart/form-data`, with one part:
+
+```
+Content-Disposition: form-data; name="file"; filename="lunch.png"
+Content-Type: image/png
+```
+
+**201 Created**
+
+```json
+{ "group_id": 7, "expense_id": 12, "content_type": "image/png", "size_bytes": 48213 }
+```
+
+| Status | Code | When |
+|---:|---|---|
+| 400 | `invalid_multipart` | Body is not `multipart/form-data` |
+| 400 | `missing_file` | No file part was sent |
+| 400 | `too_many_files` | More than one file part was sent |
+| 400 | `invalid_file_field` | The file part is not named `file` |
+| 400 | `empty_file` | The file has no content |
+| 400 | `receipt_extension_mismatch` | The extension does not match the `Content-Type` |
+| 400 | `receipt_content_mismatch` | The file bytes do not match the `Content-Type` |
+| 401 | `missing_token` / `invalid_token` | No or bad bearer token |
+| 403 | `not_group_member` | Requester is not in the group |
+| 404 | `group_not_found` | Group does not exist |
+| 404 | `expense_not_found` | Expense does not exist **in this group** |
+| 409 | `receipt_conflict` | Another upload for this expense finished first; retry |
+| 413 | `receipt_too_large` | File is larger than 5 MB |
+| 415 | `unsupported_receipt_type` | `Content-Type` missing or not JPEG, PNG, or PDF |
+
+## GET /api/v1/groups/{group_id}/expenses/{expense_id}/receipt
+
+**200 OK**: the raw file bytes, with these headers:
+
+```
+Content-Type: image/png
+Content-Disposition: attachment; filename="receipt-12.png"
+X-Content-Type-Options: nosniff
+Cache-Control: private, no-store
+```
+
+| Status | Code | When |
+|---:|---|---|
+| 401 | `missing_token` / `invalid_token` | No or bad bearer token |
+| 403 | `not_group_member` | Requester is not in the group |
+| 404 | `group_not_found` | Group does not exist |
+| 404 | `expense_not_found` | Expense does not exist **in this group** |
+| 404 | `receipt_not_found` | The expense has no receipt |

@@ -1,5 +1,6 @@
 #include "moneymate/Config.h"
 #include "moneymate/Database.h"
+#include "moneymate/ReceiptStorageService.h"
 #include "moneymate/Token.h"
 
 #include <drogon/drogon.h>
@@ -18,6 +19,7 @@ int main(int argc, char **argv)
         umask(0077);
         const auto config = moneymate::Config::fromEnvironment(argv[0]);
         std::filesystem::create_directories(config.upload_dir);
+        moneymate::ReceiptStorageService::configureRoot(config.upload_dir);
 
         // Apply schema changes and initialize shared services before accepting requests.
         moneymate::Database::instance().initialize(config.db_path, config.migrations_dir);
@@ -32,6 +34,9 @@ int main(int argc, char **argv)
             .setLogLevel(trantor::Logger::kInfo)
             .addListener(config.bind_host, config.port)
             .setThreadNum(2)
+            // Room for a 5 MB receipt plus multipart framing; the exact file size is
+            // re-checked by ReceiptStorageService after parsing.
+            .setClientMaxBodySize(moneymate::ReceiptStorageService::kMaxReceiptBytes + 64 * 1024)
             .run();
         return 0;
     }
