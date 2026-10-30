@@ -7,7 +7,8 @@
 //  Dashboard screen: greeting, summary cards, monthly budget, spending by
 //  category, recent transactions, group balances, upcoming payments,
 //  income vs expenses, and key insights.
-//  UI only. All values are supplied pre-calculated (from the C++ core later).
+//  Group balances come from the backend through AppShell. Everything else
+//  is still placeholder data, supplied pre-calculated (from the C++ core later).
 //  onNavigate is called by the "See all" buttons so AppShell can switch sections.
 //
 
@@ -52,6 +53,11 @@ struct DashboardView: View {
                     }
                 } trailing: {
                     DashboardCard(title: "Group Balances", onSeeAll: { onNavigate(.groups) }) {
+                        if groupBalances.isEmpty {
+                            Text("No groups yet.")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.secondaryText)
+                        }
                         RowList(items: groupBalances) { GroupBalanceRow(balance: $0) }
                     }
                 }

@@ -26,6 +26,7 @@ struct AuthView: View {
 
     @State private var mode: Mode = .logIn
     @State private var name = ""
+    @State private var username = ""
     @State private var email = ""
     @State private var password = ""
     @State private var confirmPassword = ""
@@ -71,6 +72,11 @@ struct AuthView: View {
             if mode == .signUp {
                 AuthField(label: "Full Name", icon: "person", placeholder: "Your name", text: $name)
                     .textContentType(.name)
+
+                AuthField(label: "Username (optional)", icon: "at", placeholder: "your_username", text: $username)
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
             }
 
             AuthField(label: "Email", icon: "envelope", placeholder: "you@queensu.ca", text: $email)
@@ -171,7 +177,9 @@ struct AuthView: View {
             case .logIn:
                 try await session.signIn(email: trimmedEmail, password: password, remember: rememberMe)
             case .signUp:
-                try await session.register(name: trimmedName, email: trimmedEmail, password: password)
+                let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+                try await session.register(name: trimmedName, email: trimmedEmail, password: password,
+                                           username: trimmedUsername.isEmpty ? nil : trimmedUsername)
             }
         } catch {
             errorMessage = error.localizedDescription

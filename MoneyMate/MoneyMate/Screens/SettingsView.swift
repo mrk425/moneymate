@@ -34,7 +34,7 @@ struct SettingsView: View {
                     subtitle: "Manage your account, preferences and data"
                 )
 
-                ProfileCard(name: session.user?.name, email: session.user?.email) {
+                ProfileCard(name: session.user?.name, username: session.user?.username, email: session.user?.email) {
                     isEditingProfile = true
                 }
 
@@ -129,7 +129,7 @@ struct SettingsView: View {
             scheduleSave(newValue)
         }
         .sheet(isPresented: $isEditingProfile) {
-            EditProfileSheet(currentName: session.user?.name ?? "")
+            EditProfileSheet(currentName: session.user?.name ?? "", currentUsername: session.user?.username ?? "")
         }
     }
 
@@ -165,7 +165,9 @@ private struct EditProfileSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let currentName: String
+    let currentUsername: String
     @State private var name = ""
+    @State private var username = ""
     @State private var errorMessage: String?
     @State private var isSaving = false
 
@@ -177,9 +179,19 @@ private struct EditProfileSheet: View {
                         .textContentType(.name)
                 } header: {
                     Text("Name")
+                }
+                Section {
+                    TextField("Username", text: $username)
+                        .textContentType(.username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("Username")
                 } footer: {
                     if let errorMessage {
                         Text(errorMessage).foregroundStyle(Theme.red)
+                    } else {
+                        Text("Friends can add you to a group with this.")
                     }
                 }
             }
@@ -198,7 +210,10 @@ private struct EditProfileSheet: View {
                 }
             }
         }
-        .onAppear { name = currentName }
+        .onAppear {
+            name = currentName
+            username = currentUsername
+        }
         .interactiveDismissDisabled(isSaving)
     }
 
@@ -209,10 +224,13 @@ private struct EditProfileSheet: View {
             errorMessage = "Name must be 1 to 100 characters."
             return
         }
+        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
         isSaving = true
         defer { isSaving = false }
         do {
-            try await session.updateProfile(name: trimmed)
+            // An untouched generated username must not be sent: the backend refuses `user_<id>` as input.
+            try await session.updateProfile(name: trimmed,
+                                            username: trimmedUsername == currentUsername ? nil : trimmedUsername)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
@@ -222,6 +240,7 @@ private struct EditProfileSheet: View {
 
 private struct ProfileCard: View {
     let name: String?
+    let username: String?
     let email: String?
     let onEdit: () -> Void
 
@@ -240,6 +259,11 @@ private struct ProfileCard: View {
                 Text(name ?? "Not signed in")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Theme.navy)
+                if let username {
+                    Text("@\(username)")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.purple)
+                }
                 Text(email ?? "Sign in to sync your data")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.secondaryText)

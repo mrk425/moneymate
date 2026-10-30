@@ -15,11 +15,12 @@ struct APIUser: Codable, Equatable, Identifiable {
     let id: Int64
     let name: String
     let email: String
+    let username: String
     let preferences: UserPreferences
     let createdAt: String
 
     enum CodingKeys: String, CodingKey {
-        case id, name, email, preferences
+        case id, name, email, username, preferences
         case createdAt = "created_at"
     }
 }
@@ -83,6 +84,8 @@ struct RegisterRequest: Encodable {
     let name: String
     let email: String
     let password: String
+    /// Without one the backend assigns `user_<id>`.
+    var username: String?
 }
 
 struct LoginRequest: Encodable {
@@ -92,7 +95,192 @@ struct LoginRequest: Encodable {
 
 struct ProfileUpdateRequest: Encodable {
     var name: String?
+    /// Send only when changed: the backend rejects generated `user_<id>` names as input.
+    var username: String?
     var preferences: UserPreferences?
+}
+
+struct GroupCreateRequest: Encodable {
+    let name: String
+}
+
+/// The backend requires exactly one of the two.
+struct MemberLookupRequest: Encodable {
+    var email: String?
+    var username: String?
+}
+
+struct ExpenseCreateRequest: Encodable {
+    let title: String
+    var description: String?
+    let amountCents: Int64
+    let paidByUserId: Int64
+    let splits: [APIExpenseSplit]
+
+    enum CodingKeys: String, CodingKey {
+        case title, description, splits
+        case amountCents = "amount_cents"
+        case paidByUserId = "paid_by_user_id"
+    }
+}
+
+struct SettlementCreateRequest: Encodable {
+    let fromUserId: Int64
+    let toUserId: Int64
+    let amountCents: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case fromUserId = "from_user_id"
+        case toUserId = "to_user_id"
+        case amountCents = "amount_cents"
+    }
+}
+
+// MARK: - Groups and shared expenses
+// Mirrors GroupService.cc, ExpenseService.cc, BalanceService.cc, SettlementService.cc and
+// ReceiptController.cc. Money is always integer cents; see backend/docs/shared-expenses-api.md.
+
+/// One page of a list route.
+struct APIPage<Item: Decodable>: Decodable {
+    let items: [Item]
+}
+
+struct APIGroup: Decodable, Identifiable, Hashable {
+    let id: Int64
+    let name: String
+    let createdByUserId: Int64
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case createdByUserId = "created_by_user_id"
+        case createdAt = "created_at"
+    }
+}
+
+struct APIGroupMember: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let username: String
+    let name: String
+    let email: String
+}
+
+/// GET /api/v1/groups/{id}: the group plus its members, creator first.
+struct APIGroupDetail: Decodable {
+    let id: Int64
+    let name: String
+    let createdByUserId: Int64
+    let members: [APIGroupMember]
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, members
+        case createdByUserId = "created_by_user_id"
+    }
+}
+
+struct APIExpenseSplit: Codable, Equatable {
+    let userId: Int64
+    let shareAmountCents: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case userId = "user_id"
+        case shareAmountCents = "share_amount_cents"
+    }
+}
+
+struct APIExpense: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let groupId: Int64
+    let title: String
+    let description: String
+    let amountCents: Int64
+    let paidByUserId: Int64
+    let createdAt: String
+    let splits: [APIExpenseSplit]
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, description, splits
+        case groupId = "group_id"
+        case amountCents = "amount_cents"
+        case paidByUserId = "paid_by_user_id"
+        case createdAt = "created_at"
+    }
+}
+
+/// One member's position. `netCents > 0` should receive money, `< 0` owes money.
+struct APIBalance: Decodable, Identifiable, Equatable {
+    let userId: Int64
+    let username: String
+    let name: String
+    let paidCents: Int64
+    let shareCents: Int64
+    let settlementsReceivedCents: Int64
+    let settlementsSentCents: Int64
+    let netCents: Int64
+
+    var id: Int64 { userId }
+
+    enum CodingKeys: String, CodingKey {
+        case username, name
+        case userId = "user_id"
+        case paidCents = "paid_cents"
+        case shareCents = "share_cents"
+        case settlementsReceivedCents = "settlements_received_cents"
+        case settlementsSentCents = "settlements_sent_cents"
+        case netCents = "net_cents"
+    }
+}
+
+struct APIBalances: Decodable {
+    let groupId: Int64
+    let items: [APIBalance]
+
+    enum CodingKeys: String, CodingKey {
+        case items
+        case groupId = "group_id"
+    }
+}
+
+struct APISettlement: Decodable {
+    let id: Int64
+    let groupId: Int64
+    let fromUserId: Int64
+    let toUserId: Int64
+    let amountCents: Int64
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case groupId = "group_id"
+        case fromUserId = "from_user_id"
+        case toUserId = "to_user_id"
+        case amountCents = "amount_cents"
+        case createdAt = "created_at"
+    }
+}
+
+struct APIReceipt: Decodable {
+    let groupId: Int64
+    let expenseId: Int64
+    let contentType: String
+    let sizeBytes: Int
+
+    enum CodingKeys: String, CodingKey {
+        case groupId = "group_id"
+        case expenseId = "expense_id"
+        case contentType = "content_type"
+        case sizeBytes = "size_bytes"
+    }
+}
+
+/// A receipt on its way to or from the server.
+struct ReceiptFile: Equatable {
+    /// Same limit as ReceiptStorageService.
+    static let maxBytes = 5 * 1024 * 1024
+
+    let filename: String
+    let contentType: String
+    let data: Data
 }
 
 /// Error body produced by Errors.cc: {"error": {"code": "...", "message": "..."}}.

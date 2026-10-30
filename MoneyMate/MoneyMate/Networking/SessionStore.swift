@@ -70,18 +70,90 @@ final class SessionStore {
         begin(try await api.login(email: email, password: password), remember: remember)
     }
 
-    func register(name: String, email: String, password: String) async throws {
-        begin(try await api.register(name: name, email: email, password: password), remember: true)
+    func register(name: String, email: String, password: String, username: String? = nil) async throws {
+        begin(try await api.register(name: name, email: email, password: password, username: username), remember: true)
     }
 
     /// Sends only the fields that are non-nil; the backend keeps the others as they are.
-    func updateProfile(name: String? = nil, preferences: UserPreferences? = nil) async throws {
+    func updateProfile(name: String? = nil, username: String? = nil, preferences: UserPreferences? = nil) async throws {
         guard let token else { throw APIError.notSignedIn }
         do {
-            let updated = try await api.updateProfile(token: token, name: name, preferences: preferences)
+            let updated = try await api.updateProfile(token: token, name: name, username: username, preferences: preferences)
             // Ignore a late response that arrives after the user signed out.
             guard self.token == token else { return }
             state = .signedIn(updated)
+        } catch let error as APIError where error.isUnauthorized {
+            if self.token == token { signOut() }
+            throw error
+        }
+    }
+
+    // MARK: - Groups
+
+    /// Every group the user belongs to with their own net balance in it.
+    func groupSummaries() async throws -> [GroupSummary] {
+        let userId = user?.id
+        let groups = try await authorized { api, token in try await api.groups(token: token) }
+        var summaries: [GroupSummary] = []
+        for group in groups {
+            let balances = try await self.balances(groupId: group.id)
+            let net = balances.first { $0.userId == userId }?.netCents ?? 0
+            summaries.append(GroupSummary(group: group, netCents: net))
+        }
+        return summaries
+    }
+
+    func createGroup(name: String) async throws -> APIGroup {
+        try await authorized { api, token in try await api.createGroup(token: token, name: name) }
+    }
+
+    func group(id: Int64) async throws -> APIGroupDetail {
+        try await authorized { api, token in try await api.group(token: token, id: id) }
+    }
+
+    func addMember(groupId: Int64, lookup: MemberLookupRequest) async throws {
+        _ = try await authorized { api, token in
+            try await api.addMember(token: token, groupId: groupId, lookup: lookup)
+        }
+    }
+
+    func expenses(groupId: Int64) async throws -> [APIExpense] {
+        try await authorized { api, token in try await api.expenses(token: token, groupId: groupId) }
+    }
+
+    func createExpense(groupId: Int64, expense: ExpenseCreateRequest) async throws {
+        _ = try await authorized { api, token in
+            try await api.createExpense(token: token, groupId: groupId, expense: expense)
+        }
+    }
+
+    func balances(groupId: Int64) async throws -> [APIBalance] {
+        try await authorized { api, token in try await api.balances(token: token, groupId: groupId).items }
+    }
+
+    func recordSettlement(groupId: Int64, settlement: SettlementCreateRequest) async throws {
+        _ = try await authorized { api, token in
+            try await api.createSettlement(token: token, groupId: groupId, settlement: settlement)
+        }
+    }
+
+    func uploadReceipt(groupId: Int64, expenseId: Int64, file: ReceiptFile) async throws {
+        _ = try await authorized { api, token in
+            try await api.uploadReceipt(token: token, groupId: groupId, expenseId: expenseId, file: file)
+        }
+    }
+
+    func receipt(groupId: Int64, expenseId: Int64) async throws -> ReceiptFile {
+        try await authorized { api, token in
+            try await api.receipt(token: token, groupId: groupId, expenseId: expenseId)
+        }
+    }
+
+    /// Runs a call with the current token. A 401 means the session is over, so sign out.
+    private func authorized<Response>(_ call: (APIClient, String) async throws -> Response) async throws -> Response {
+        guard let token else { throw APIError.notSignedIn }
+        do {
+            return try await call(api, token)
         } catch let error as APIError where error.isUnauthorized {
             if self.token == token { signOut() }
             throw error
@@ -104,6 +176,6 @@ final class SessionStore {
 }
 
 extension APIUser {
-    static let preview = APIUser(id: 1, name: "Taylor Example", email: "taylor@example.com",
+    static let preview = APIUser(id: 1, name: "Taylor Example", email: "taylor@example.com", username: "taylor",
                                  preferences: UserPreferences(), createdAt: "2026-10-01T12:00:00Z")
 }

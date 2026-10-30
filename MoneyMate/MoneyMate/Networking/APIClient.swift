@@ -7,7 +7,9 @@
 //    POST /api/v1/auth/register   {name, email, password}  -> 201 AuthSession
 //    POST /api/v1/auth/login      {email, password}        -> 200 AuthSession
 //    GET  /api/v1/profile         Bearer token             -> 200 APIUser
-//    PUT  /api/v1/profile         {name?, preferences?}    -> 200 APIUser
+//    PUT  /api/v1/profile         {name?, username?, preferences?} -> 200 APIUser
+//  Groups, shared expenses, balances, settlements and receipts live under
+//  /api/v1/groups; see backend/docs/shared-expenses-api.md.
 //
 
 import Foundation
@@ -61,9 +63,9 @@ struct APIClient {
     var baseURL = APIConfiguration.baseURL
     var session = URLSession.shared
 
-    func register(name: String, email: String, password: String) async throws -> AuthSession {
+    func register(name: String, email: String, password: String, username: String? = nil) async throws -> AuthSession {
         try await send("POST", "/api/v1/auth/register",
-                       body: RegisterRequest(name: name, email: email, password: password))
+                       body: RegisterRequest(name: name, email: email, password: password, username: username))
     }
 
     func login(email: String, password: String) async throws -> AuthSession {
@@ -74,9 +76,65 @@ struct APIClient {
         try await send("GET", "/api/v1/profile", token: token)
     }
 
-    func updateProfile(token: String, name: String? = nil, preferences: UserPreferences? = nil) async throws -> APIUser {
+    func updateProfile(token: String, name: String? = nil, username: String? = nil,
+                       preferences: UserPreferences? = nil) async throws -> APIUser {
         try await send("PUT", "/api/v1/profile",
-                       body: ProfileUpdateRequest(name: name, preferences: preferences), token: token)
+                       body: ProfileUpdateRequest(name: name, username: username, preferences: preferences), token: token)
+    }
+
+    // MARK: - Groups
+
+    func groups(token: String) async throws -> [APIGroup] {
+        try await allPages("/api/v1/groups", token: token)
+    }
+
+    func createGroup(token: String, name: String) async throws -> APIGroup {
+        try await send("POST", "/api/v1/groups", body: GroupCreateRequest(name: name), token: token)
+    }
+
+    func group(token: String, id: Int64) async throws -> APIGroupDetail {
+        try await send("GET", "/api/v1/groups/\(id)", token: token)
+    }
+
+    func addMember(token: String, groupId: Int64, lookup: MemberLookupRequest) async throws -> APIGroupMember {
+        try await send("POST", "/api/v1/groups/\(groupId)/members", body: lookup, token: token)
+    }
+
+    func expenses(token: String, groupId: Int64) async throws -> [APIExpense] {
+        try await allPages("/api/v1/groups/\(groupId)/expenses", token: token)
+    }
+
+    func createExpense(token: String, groupId: Int64, expense: ExpenseCreateRequest) async throws -> APIExpense {
+        try await send("POST", "/api/v1/groups/\(groupId)/expenses", body: expense, token: token)
+    }
+
+    func balances(token: String, groupId: Int64) async throws -> APIBalances {
+        try await send("GET", "/api/v1/groups/\(groupId)/balances", token: token)
+    }
+
+    func createSettlement(token: String, groupId: Int64, settlement: SettlementCreateRequest) async throws -> APISettlement {
+        try await send("POST", "/api/v1/groups/\(groupId)/settlements", body: settlement, token: token)
+    }
+
+    func uploadReceipt(token: String, groupId: Int64, expenseId: Int64, file: ReceiptFile) async throws -> APIReceipt {
+        let request = try makeRequest("POST", "/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt", token: token)
+        var multipart = request
+        let boundary = "MoneyMate-\(UUID().uuidString)"
+        multipart.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        multipart.httpBody = Self.multipartBody(file, boundary: boundary)
+        let (data, status) = try await perform(multipart)
+        return try Self.decode(APIReceipt.self, status: status, data: data)
+    }
+
+    func receipt(token: String, groupId: Int64, expenseId: Int64) async throws -> ReceiptFile {
+        let path = "/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt"
+        let request = try makeRequest("GET", path, token: token)
+        let (data, response) = try await performRaw(request)
+        try Self.requireSuccess(status: response.statusCode, data: data)
+        let contentType = response.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream"
+        let fileExtension = contentType.hasPrefix("application/pdf") ? "pdf"
+            : contentType.hasPrefix("image/png") ? "png" : "jpg"
+        return ReceiptFile(filename: "receipt-\(expenseId).\(fileExtension)", contentType: contentType, data: data)
     }
 
     // MARK: - Transport
@@ -85,20 +143,47 @@ struct APIClient {
                                            _ path: String,
                                            body: (any Encodable)? = nil,
                                            token: String? = nil) async throws -> Response {
+        var request = try makeRequest(method, path, token: token)
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
+        let (data, status) = try await perform(request)
+        return try Self.decode(Response.self, status: status, data: data)
+    }
+
+    /// List routes cap `page_size` at 100, so keep asking until a short page comes back.
+    private func allPages<Item: Decodable>(_ path: String, token: String) async throws -> [Item] {
+        let pageSize = 100
+        var items: [Item] = []
+        var page = 1
+        while true {
+            let result: APIPage<Item> = try await send("GET", "\(path)?page=\(page)&page_size=\(pageSize)", token: token)
+            items += result.items
+            if result.items.count < pageSize { return items }
+            page += 1
+        }
+    }
+
+    private func makeRequest(_ method: String, _ path: String, token: String?) throws -> URLRequest {
         guard let url = URL(string: baseURL + path) else { throw APIError.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = method
         // Generous on purpose: the backend's bcrypt hashing is slow in a Debug build on a busy Mac.
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let body {
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(body)
-        }
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        return request
+    }
 
+    private func perform(_ request: URLRequest) async throws -> (Data, Int) {
+        let (data, response) = try await performRaw(request)
+        return (data, response.statusCode)
+    }
+
+    private func performRaw(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
@@ -107,23 +192,43 @@ struct APIClient {
             throw APIError.unreachable(baseURL: baseURL)
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
-        return try Self.decode(Response.self, status: http.statusCode, data: data)
+        return (data, http)
+    }
+
+    /// The single `file` part the receipt route expects.
+    static func multipartBody(_ file: ReceiptFile, boundary: String) -> Data {
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(file.filename)\"\r\n".utf8))
+        body.append(Data("Content-Type: \(file.contentType)\r\n\r\n".utf8))
+        body.append(file.data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        return body
     }
 
     /// Maps a raw HTTP status + body to either the decoded value or an `APIError`.
     static func decode<Response: Decodable>(_ type: Response.Type, status: Int, data: Data) throws -> Response {
-        let decoder = JSONDecoder()
-        guard (200..<300).contains(status) else {
-            if let envelope = try? decoder.decode(APIErrorEnvelope.self, from: data) {
-                throw APIError.server(status: status, code: envelope.error.code, message: envelope.error.message)
-            }
-            throw APIError.server(status: status, code: "http_\(status)",
-                                  message: HTTPURLResponse.localizedString(forStatusCode: status).capitalized)
-        }
+        try requireSuccess(status: status, data: data)
         do {
-            return try decoder.decode(Response.self, from: data)
+            return try JSONDecoder().decode(Response.self, from: data)
         } catch {
             throw APIError.invalidResponse
         }
+    }
+
+    private static func requireSuccess(status: Int, data: Data) throws {
+        guard !(200..<300).contains(status) else { return }
+        if let envelope = try? JSONDecoder().decode(APIErrorEnvelope.self, from: data) {
+            throw APIError.server(status: status, code: envelope.error.code, message: envelope.error.message)
+        }
+        throw APIError.server(status: status, code: "http_\(status)",
+                              message: HTTPURLResponse.localizedString(forStatusCode: status).capitalized)
+    }
+}
+
+extension Error {
+    /// True when a request stopped because its view went away, which isn't worth showing.
+    var isCancellation: Bool {
+        self is CancellationError || (self as? URLError)?.code == .cancelled
     }
 }

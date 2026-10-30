@@ -1,0 +1,670 @@
+//
+//  GroupDetailView.swift
+//  MoneyMate
+//
+//  One group: balances, shared expenses, members, and the actions on them
+//  (add member, add expense, settle up, receipts). The backend does all the
+//  calculating and enforces the rules; the screen only offers what's allowed:
+//  the owner adds members, and you can only log what you paid.
+//
+
+import PhotosUI
+import QuickLook
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct GroupDetailView: View {
+    private enum Sheet: Identifiable {
+        case addMember, addExpense, settleUp
+        case expense(APIExpense)
+
+        var id: String {
+            switch self {
+            case .addMember: "addMember"
+            case .addExpense: "addExpense"
+            case .settleUp: "settleUp"
+            case .expense(let expense): "expense-\(expense.id)"
+            }
+        }
+    }
+
+    @Environment(SessionStore.self) private var session
+
+    let group: APIGroup
+
+    @State private var detail: APIGroupDetail?
+    @State private var balances: [APIBalance] = []
+    @State private var expenses: [APIExpense] = []
+    @State private var errorMessage: String?
+    @State private var sheet: Sheet?
+
+    private var userId: Int64? { session.user?.id }
+    private var members: [APIGroupMember] { detail?.members ?? [] }
+    private var otherMembers: [APIGroupMember] { members.filter { $0.id != userId } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(group.name)
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(Theme.navy)
+                    Text(members.count == 1 ? "1 member" : "\(members.count) members")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.secondaryText)
+                }
+
+                if let errorMessage {
+                    ErrorLabel(message: errorMessage)
+                }
+
+                actions
+
+                GroupCard(title: "Balances") {
+                    ForEach(balances) { BalanceRow(balance: $0, isCurrentUser: $0.userId == userId) }
+                }
+
+                GroupCard(title: "Expenses") {
+                    if expenses.isEmpty {
+                        Text("No expenses yet.")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    ForEach(expenses) { expense in
+                        Button {
+                            sheet = .expense(expense)
+                        } label: {
+                            ExpenseRow(expense: expense, payerName: displayName(expense.paidByUserId))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                GroupCard(title: "Members") {
+                    ForEach(members) { MemberRow(member: $0, isOwner: $0.id == group.createdByUserId) }
+                }
+            }
+            .padding(28)
+            .frame(maxWidth: 820)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollIndicators(.hidden)
+        .background(Theme.background)
+        .refreshable { await load() }
+        .task { await load() }
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .addMember:
+                AddMemberSheet(groupId: group.id) { await load() }
+            case .addExpense:
+                if let userId {
+                    AddExpenseSheet(groupId: group.id, payerId: userId, members: members) { await load() }
+                }
+            case .settleUp:
+                if let userId {
+                    SettleUpSheet(groupId: group.id, senderId: userId, balances: balances) { await load() }
+                }
+            case .expense(let expense):
+                ExpenseDetailSheet(expense: expense, displayName: displayName)
+            }
+        }
+    }
+
+    private var actions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { actionButtons }
+            VStack(alignment: .leading, spacing: 12) { actionButtons }
+        }
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        Button {
+            sheet = .addExpense
+        } label: {
+            Label("Add Expense", systemImage: "plus")
+        }
+        .buttonStyle(PrimaryButtonStyle())
+
+        if !otherMembers.isEmpty {
+            Button {
+                sheet = .settleUp
+            } label: {
+                Label("Settle Up", systemImage: "arrow.left.arrow.right")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+        }
+
+        if group.createdByUserId == userId {
+            Button {
+                sheet = .addMember
+            } label: {
+                Label("Add Member", systemImage: "person.badge.plus")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+        }
+    }
+
+    private func displayName(_ id: Int64) -> String {
+        if id == userId { return "You" }
+        return members.first { $0.id == id }?.name ?? "Former member"
+    }
+
+    private func load() async {
+        do {
+            let loadedDetail = try await session.group(id: group.id)
+            let loadedBalances = try await session.balances(groupId: group.id)
+            let loadedExpenses = try await session.expenses(groupId: group.id)
+            detail = loadedDetail
+            balances = loadedBalances
+            expenses = loadedExpenses
+            errorMessage = nil
+        } catch where !error.isCancellation {
+            errorMessage = error.localizedDescription
+        } catch {}
+    }
+}
+
+// MARK: - Rows
+
+private struct GroupCard<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.navy)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle()
+    }
+}
+
+private struct BalanceRow: View {
+    let balance: APIBalance
+    let isCurrentUser: Bool
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isCurrentUser ? "You" : balance.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.navy)
+                Text("Paid \(amount(balance.paidCents)) · Share \(amount(balance.shareCents))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            Spacer(minLength: 8)
+            Text(statusText)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(BalanceText.color(netCents: balance.netCents))
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    private var statusText: String {
+        if isCurrentUser { return BalanceText.summary(netCents: balance.netCents) }
+        if balance.netCents > 0 { return "Gets back \(amount(balance.netCents))" }
+        if balance.netCents < 0 { return "Owes \(amount(-balance.netCents))" }
+        return "Settled up"
+    }
+
+    private func amount(_ cents: Int64) -> String {
+        Money.decimal(cents).currency()
+    }
+}
+
+private struct ExpenseRow: View {
+    let expense: APIExpense
+    let payerName: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            CategoryIcon(systemName: "doc.plaintext.fill", color: Theme.orange, size: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(expense.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.navy)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            Spacer(minLength: 8)
+            Text(Money.decimal(expense.amountCents).currency())
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.navy)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var subtitle: String {
+        let paid = payerName == "You" ? "You paid" : "\(payerName) paid"
+        guard let date = expense.createdAt.backendDate else { return paid }
+        return "\(paid) · \(date.formatted(date: .abbreviated, time: .omitted))"
+    }
+}
+
+private struct MemberRow: View {
+    let member: APIGroupMember
+    let isOwner: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            CategoryIcon(systemName: "person.fill", color: Theme.purple, size: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(member.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.navy)
+                Text("@\(member.username)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            Spacer()
+            if isOwner {
+                Text("Owner")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.purple)
+            }
+        }
+    }
+}
+
+// MARK: - Add member
+
+private struct AddMemberSheet: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    let groupId: Int64
+    let onAdded: () async -> Void
+    @State private var identifier = ""
+    @State private var errorMessage: String?
+    @State private var isSaving = false
+
+    var body: some View {
+        FormSheet(title: "Add Member", saveTitle: "Add", isSaving: isSaving, errorMessage: errorMessage) {
+            Section {
+                TextField("Email or username", text: $identifier)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.emailAddress)
+            } footer: {
+                Text("They need a MoneyMate account already.")
+            }
+        } onSave: {
+            await save()
+        }
+    }
+
+    private func save() async {
+        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            errorMessage = "Enter an email or username."
+            return
+        }
+        let lookup = trimmed.contains("@") ? MemberLookupRequest(email: trimmed) : MemberLookupRequest(username: trimmed)
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await session.addMember(groupId: groupId, lookup: lookup)
+            await onAdded()
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Add expense
+
+private struct AddExpenseSheet: View {
+    private enum SplitMode: String, CaseIterable, Identifiable {
+        case equal = "Equally"
+        case custom = "Custom"
+
+        var id: Self { self }
+    }
+
+    @Environment(SessionStore.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    let groupId: Int64
+    let payerId: Int64
+    let members: [APIGroupMember]
+    let onAdded: () async -> Void
+
+    @State private var title = ""
+    @State private var description = ""
+    @State private var amount = ""
+    @State private var mode: SplitMode = .equal
+    @State private var excluded: Set<Int64> = []
+    @State private var customAmounts: [Int64: String] = [:]
+    @State private var errorMessage: String?
+    @State private var isSaving = false
+
+    var body: some View {
+        FormSheet(title: "Add Expense", isSaving: isSaving, errorMessage: errorMessage) {
+            Section {
+                TextField("Title", text: $title)
+                TextField("Amount", text: $amount)
+                    .keyboardType(.decimalPad)
+                TextField("Description (optional)", text: $description)
+            } footer: {
+                Text("Paid by you.")
+            }
+
+            Section("Split") {
+                Picker("Split", selection: $mode) {
+                    ForEach(SplitMode.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+
+                ForEach(members) { member in
+                    switch mode {
+                    case .equal:
+                        Toggle(label(member), isOn: includes(member))
+                    case .custom:
+                        LabeledContent(label(member)) {
+                            TextField("0.00", text: customAmount(member))
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
+                }
+            }
+        } onSave: {
+            await save()
+        }
+    }
+
+    private func label(_ member: APIGroupMember) -> String {
+        member.id == payerId ? "You" : member.name
+    }
+
+    private func includes(_ member: APIGroupMember) -> Binding<Bool> {
+        Binding {
+            !excluded.contains(member.id)
+        } set: { isIncluded in
+            if isIncluded { excluded.remove(member.id) } else { excluded.insert(member.id) }
+        }
+    }
+
+    private func customAmount(_ member: APIGroupMember) -> Binding<String> {
+        Binding {
+            customAmounts[member.id] ?? ""
+        } set: {
+            customAmounts[member.id] = $0
+        }
+    }
+
+    /// Nil with `errorMessage` set when the split can't be sent.
+    private func makeSplits(amountCents: Int64) -> [APIExpenseSplit]? {
+        switch mode {
+        case .equal:
+            let ids = members.map(\.id).filter { !excluded.contains($0) }
+            guard !ids.isEmpty else {
+                errorMessage = "Choose at least one person to split with."
+                return nil
+            }
+            let splits = Money.equalSplits(amountCents: amountCents, userIds: ids)
+            if splits.isEmpty { errorMessage = "The amount is too small to split between \(ids.count) people." }
+            return splits.isEmpty ? nil : splits
+        case .custom:
+            var splits: [APIExpenseSplit] = []
+            for member in members {
+                let text = (customAmounts[member.id] ?? "").trimmingCharacters(in: .whitespaces)
+                if text.isEmpty { continue }
+                guard let cents = Money.cents(from: text) else {
+                    errorMessage = "Enter a valid amount for \(label(member))."
+                    return nil
+                }
+                splits.append(APIExpenseSplit(userId: member.id, shareAmountCents: cents))
+            }
+            guard splits.reduce(0, { $0 + $1.shareAmountCents }) == amountCents else {
+                errorMessage = "The custom amounts must add up to \(Money.decimal(amountCents).currency())."
+                return nil
+            }
+            return splits
+        }
+    }
+
+    private func save() async {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Same limits as Validation.cc validateExpenseCreate (measured in UTF-8 bytes).
+        guard !trimmedTitle.isEmpty, trimmedTitle.utf8.count <= 100 else {
+            errorMessage = "Title must be 1 to 100 characters."
+            return
+        }
+        guard trimmedDescription.utf8.count <= 1000 else {
+            errorMessage = "Description must be at most 1000 characters."
+            return
+        }
+        guard let amountCents = Money.cents(from: amount) else {
+            errorMessage = "Enter a valid amount, like 12.50."
+            return
+        }
+        guard let splits = makeSplits(amountCents: amountCents) else { return }
+
+        errorMessage = nil
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await session.createExpense(groupId: groupId, expense: ExpenseCreateRequest(
+                title: trimmedTitle,
+                description: trimmedDescription.isEmpty ? nil : trimmedDescription,
+                amountCents: amountCents,
+                paidByUserId: payerId,
+                splits: splits))
+            await onAdded()
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Settle up
+
+private struct SettleUpSheet: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    let groupId: Int64
+    let senderId: Int64
+    let balances: [APIBalance]
+    let onRecorded: () async -> Void
+
+    @State private var recipientId: Int64?
+    @State private var amount = ""
+    @State private var errorMessage: String?
+    @State private var isSaving = false
+
+    /// Whoever is owed the most comes first, as the likeliest person to pay.
+    private var recipients: [APIBalance] {
+        balances.filter { $0.userId != senderId }.sorted { $0.netCents > $1.netCents }
+    }
+
+    var body: some View {
+        FormSheet(title: "Settle Up", saveTitle: "Record", isSaving: isSaving, errorMessage: errorMessage) {
+            Section {
+                Picker("Pay to", selection: $recipientId) {
+                    ForEach(recipients) { Text($0.name).tag(Optional($0.userId)) }
+                }
+                TextField("Amount", text: $amount)
+                    .keyboardType(.decimalPad)
+            } footer: {
+                Text("This records a payment you already made. It moves no money and can't be undone.")
+            }
+        } onSave: {
+            await save()
+        }
+        .onAppear(perform: prefill)
+        .onChange(of: recipientId) { prefill() }
+    }
+
+    /// Suggests the most that clears both your debt and what this person is owed.
+    private func prefill() {
+        if recipientId == nil { recipientId = recipients.first?.userId }
+        let myNet = balances.first { $0.userId == senderId }?.netCents ?? 0
+        let theirNet = balances.first { $0.userId == recipientId }?.netCents ?? 0
+        let suggestion = min(-myNet, theirNet)
+        amount = suggestion > 0 ? Money.text(suggestion) : ""
+    }
+
+    private func save() async {
+        guard let recipientId else {
+            errorMessage = "Choose who you paid."
+            return
+        }
+        guard let amountCents = Money.cents(from: amount) else {
+            errorMessage = "Enter a valid amount, like 12.50."
+            return
+        }
+        errorMessage = nil
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await session.recordSettlement(groupId: groupId, settlement: SettlementCreateRequest(
+                fromUserId: senderId, toUserId: recipientId, amountCents: amountCents))
+            await onRecorded()
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Expense details and receipt
+
+private struct ExpenseDetailSheet: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    let expense: APIExpense
+    let displayName: (Int64) -> String
+
+    @State private var photo: PhotosPickerItem?
+    @State private var isImportingFile = false
+    @State private var isWorking = false
+    @State private var message: String?
+    @State private var previewURL: URL?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Amount", value: Money.decimal(expense.amountCents).currency())
+                    LabeledContent("Paid by", value: displayName(expense.paidByUserId))
+                    if !expense.description.isEmpty {
+                        Text(expense.description)
+                    }
+                }
+
+                Section("Split") {
+                    ForEach(expense.splits, id: \.userId) { split in
+                        LabeledContent(displayName(split.userId),
+                                       value: Money.decimal(split.shareAmountCents).currency())
+                    }
+                }
+
+                Section {
+                    Button("View Receipt") { Task { await viewReceipt() } }
+                    PhotosPicker("Add Photo", selection: $photo, matching: .images)
+                    Button("Add File") { isImportingFile = true }
+                } header: {
+                    Text("Receipt")
+                } footer: {
+                    Text(message ?? "JPEG, PNG or PDF, up to 5 MB. Adding a new one replaces the old one.")
+                }
+                .disabled(isWorking)
+            }
+            .navigationTitle(expense.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    if isWorking {
+                        ProgressView()
+                    } else {
+                        Button("Done") { dismiss() }
+                    }
+                }
+            }
+            .onChange(of: photo) { _, item in
+                if let item { Task { await uploadPhoto(item) } }
+            }
+            .fileImporter(isPresented: $isImportingFile, allowedContentTypes: [.jpeg, .png, .pdf]) { result in
+                Task { await uploadFile(result) }
+            }
+            .quickLookPreview($previewURL)
+        }
+    }
+
+    private func viewReceipt() async {
+        await work {
+            do {
+                let file = try await session.receipt(groupId: expense.groupId, expenseId: expense.id)
+                let url = FileManager.default.temporaryDirectory.appending(path: file.filename)
+                try file.data.write(to: url, options: [.atomic, .completeFileProtection])
+                previewURL = url
+            } catch APIError.server(_, "receipt_not_found", _) {
+                message = "No receipt has been added yet."
+            }
+        }
+    }
+
+    /// Photos can be HEIC, which the backend refuses, so always send a JPEG.
+    private func uploadPhoto(_ item: PhotosPickerItem) async {
+        await work {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.8) else {
+                message = "That photo couldn't be read."
+                return
+            }
+            try await upload(ReceiptFile(filename: "receipt.jpg", contentType: "image/jpeg", data: jpeg))
+        }
+    }
+
+    private func uploadFile(_ result: Result<URL, Error>) async {
+        await work {
+            let url = try result.get()
+            let hasAccess = url.startAccessingSecurityScopedResource()
+            defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+            let type = UTType(filenameExtension: url.pathExtension)
+            try await upload(ReceiptFile(filename: url.lastPathComponent,
+                                         contentType: type?.preferredMIMEType ?? "application/octet-stream",
+                                         data: try Data(contentsOf: url)))
+        }
+    }
+
+    private func upload(_ file: ReceiptFile) async throws {
+        guard file.data.count <= ReceiptFile.maxBytes else {
+            message = "That file is larger than 5 MB."
+            return
+        }
+        try await session.uploadReceipt(groupId: expense.groupId, expenseId: expense.id, file: file)
+        message = "Receipt saved."
+    }
+
+    private func work(_ action: () async throws -> Void) async {
+        isWorking = true
+        defer { isWorking = false }
+        message = nil
+        do {
+            try await action()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}
+
+#Preview {
+    NavigationStack {
+        GroupDetailView(group: APIGroup(id: 1, name: "Apartment", createdByUserId: 1, createdAt: "2026-10-01T12:00:00Z"))
+    }
+    .environment(SessionStore(previewUser: .preview))
+}

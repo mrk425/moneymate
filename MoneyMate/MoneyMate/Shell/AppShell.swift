@@ -13,6 +13,7 @@ struct AppShell: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(SessionStore.self) private var session
     @State private var selection: AppSection = .dashboard
+    @State private var groupBalances: [GroupBalance] = []
 
     var body: some View {
         if horizontalSizeClass == .compact {
@@ -40,11 +41,23 @@ struct AppShell: View {
     @ViewBuilder
     private func page(for section: AppSection) -> some View {
         switch section {
-        case .dashboard: DashboardView(userName: firstName, onNavigate: { selection = $0 })
+        case .dashboard:
+            DashboardView(userName: firstName, groupBalances: groupBalances, onNavigate: { selection = $0 })
+                .task { await loadGroupBalances() }
         case .transactions: TransactionsView()
         case .budgets: BudgetsView()
+        case .groups: GroupsView()
         case .settings: SettingsView()
-        case .groups, .recurring, .reports: ComingSoonView(section: section)
+        case .recurring, .reports: ComingSoonView(section: section)
+        }
+    }
+
+    /// The dashboard's card shows real groups; a failure just leaves the last values up.
+    private func loadGroupBalances() async {
+        guard let summaries = try? await session.groupSummaries() else { return }
+        groupBalances = summaries.map {
+            GroupBalance(name: $0.group.name, icon: "person.2.fill", color: Theme.purple,
+                         amount: Money.decimal($0.netCents))
         }
     }
 
