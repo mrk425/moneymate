@@ -202,7 +202,7 @@ struct APIGroupMember: Decodable, Identifiable, Equatable {
 }
 
 /// GET /api/v1/groups/{id}: the group plus its members, creator first.
-struct APIGroupDetail: Decodable {
+struct APIGroupDetail: Decodable, Equatable {
     let id: Int64
     let name: String
     let createdByUserId: Int64

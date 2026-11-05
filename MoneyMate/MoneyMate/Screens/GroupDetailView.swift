@@ -31,6 +31,7 @@ struct GroupDetailView: View {
     }
 
     @Environment(SessionStore.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
 
     let group: APIGroup
 
@@ -93,7 +94,10 @@ struct GroupDetailView: View {
         .scrollIndicators(.hidden)
         .background(Theme.background)
         .refreshable { await load() }
-        .task { await load() }
+        .task {
+            await load()
+            await keepInSync()
+        }
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $sheet) { sheet in
             switch sheet {
@@ -161,15 +165,35 @@ struct GroupDetailView: View {
         return members.first { $0.id == id }?.name ?? "Former member"
     }
 
+    /// How often the open group re-fetches, so changes made by other members (expenses,
+    /// settlements, new members) appear without pulling to refresh. Story #19 asks for
+    /// balances to update within 2 seconds; one second leaves room for the request itself.
+    static let syncInterval: Duration = .seconds(1)
+
+    private func keepInSync() async {
+        while true {
+            do {
+                try await Task.sleep(for: Self.syncInterval)
+            } catch {
+                return  // The screen went away.
+            }
+            // Don't change the data behind an open form, and stay quiet in the background.
+            guard sheet == nil, scenePhase == .active else { continue }
+            await load()
+        }
+    }
+
     private func load() async {
         do {
-            let loadedDetail = try await session.group(id: group.id)
-            let loadedBalances = try await session.balances(groupId: group.id)
-            let loadedExpenses = try await session.expenses(groupId: group.id)
-            detail = loadedDetail
-            balances = loadedBalances
-            expenses = loadedExpenses
-            errorMessage = nil
+            async let loadedDetail = session.group(id: group.id)
+            async let loadedBalances = session.balances(groupId: group.id)
+            async let loadedExpenses = session.expenses(groupId: group.id)
+            let (newDetail, newBalances, newExpenses) = try await (loadedDetail, loadedBalances, loadedExpenses)
+            // Assign only what changed, so a sync that finds nothing new doesn't redraw the screen.
+            if detail != newDetail { detail = newDetail }
+            if balances != newBalances { balances = newBalances }
+            if expenses != newExpenses { expenses = newExpenses }
+            if errorMessage != nil { errorMessage = nil }
         } catch where !error.isCancellation {
             errorMessage = error.localizedDescription
         } catch {}

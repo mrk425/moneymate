@@ -80,7 +80,9 @@ namespace
 
     std::int64_t balanceFromGroupRoute(std::int64_t user_id, std::int64_t group_id)
     {
-        for (const auto &item : moneymate::BalanceService().list(user_id, group_id)["items"])
+        // Keep the response alive: in C++20 a range-for over a member of a temporary dangles.
+        const auto balances = moneymate::BalanceService().list(user_id, group_id);
+        for (const auto &item : balances["items"])
         {
             if (item["user_id"].asInt64() == user_id)
                 return item["net_cents"].asInt64();

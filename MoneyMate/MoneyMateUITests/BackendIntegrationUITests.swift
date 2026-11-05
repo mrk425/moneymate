@@ -141,7 +141,101 @@ final class BackendIntegrationUITests: XCTestCase {
         XCTAssertEqual(settled.count, 2)
     }
 
-    // MARK: - Helpers
+    /// Story #19: while the owner has the group open, the other member logs expenses from
+    /// "another device" (this test talking to the backend directly). The owner's balances must
+    /// update within 2 seconds without pulling to refresh.
+    @MainActor
+    func testGroupBalancesUpdateWhenAnotherMemberAddsAnExpense() async throws {
+        let suffix = String(Int(Date().timeIntervalSince1970))
+        let password = "correct horse battery"
+        let ownerEmail = "syncowner\(suffix)@example.com"
+        let groupName = "Live \(suffix)"
+
+        let owner = try await apiRegister(name: "Owner \(suffix)", email: ownerEmail, password: password)
+        let friend = try await apiRegister(name: "Friend \(suffix)", email: "syncfriend\(suffix)@example.com",
+                                           password: password)
+        let group = try await api("POST", "/groups", ["name": groupName], token: owner.token)
+        let groupId = try XCTUnwrap(group["id"] as? Int)
+        _ = try await api("POST", "/groups/\(groupId)/members",
+                          ["email": "syncfriend\(suffix)@example.com"], token: owner.token)
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestsDisablePasswordAutoFill"]
+        app.launch()
+        signOutIfNeeded(app)
+        logIn(app, email: ownerEmail, password: password)
+        try waitForSignedIn(app)
+        openGroups(app)
+        let groupRow = app.staticTexts[groupName]
+        XCTAssertTrue(groupRow.waitForExistence(timeout: 15))
+        // A tap that lands while the list is still appearing can be dropped, so retry it.
+        let memberCount = app.staticTexts["2 members"]
+        for _ in 0..<3 where !memberCount.exists {
+            if groupRow.exists { groupRow.tap() }
+            _ = memberCount.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(memberCount.exists, "Group screen did not open")
+
+        // The friend pays $30 for both of them: the owner now owes $15.
+        try await friendPays(cents: 3000, title: "Groceries", sharedWith: owner.id, friend: friend, groupId: groupId,
+                             ownerShare: 1500)
+        XCTAssertTrue(app.staticTexts["Groceries"].waitForExistence(timeout: 2), "Expense did not appear within 2s")
+        XCTAssertTrue(app.staticTexts["You owe $15.00"].waitForExistence(timeout: 2), "Balance did not update within 2s")
+
+        // A second change keeps arriving too: $10 entirely for the owner, so $25 owed.
+        try await friendPays(cents: 1000, title: "Taxi", sharedWith: owner.id, friend: friend, groupId: groupId,
+                             ownerShare: 1000)
+        XCTAssertTrue(app.staticTexts["You owe $25.00"].waitForExistence(timeout: 2), "Balance did not update within 2s")
+    }
+
+    // MARK: - Backend helpers (the "other member" in the live-update test)
+
+    private struct APIAccount {
+        let id: Int
+        let token: String
+    }
+
+    @MainActor
+    private func friendPays(cents: Int, title: String, sharedWith ownerId: Int, friend: APIAccount, groupId: Int,
+                            ownerShare: Int) async throws {
+        var splits = [["user_id": ownerId, "share_amount_cents": ownerShare]]
+        if cents > ownerShare {
+            splits.append(["user_id": friend.id, "share_amount_cents": cents - ownerShare])
+        }
+        _ = try await api("POST", "/groups/\(groupId)/expenses",
+                          ["title": title, "amount_cents": cents, "paid_by_user_id": friend.id, "splits": splits],
+                          token: friend.token)
+    }
+
+    @MainActor
+    private func apiRegister(name: String, email: String, password: String) async throws -> APIAccount {
+        let body = try await api("POST", "/auth/register", ["name": name, "email": email, "password": password])
+        let user = try XCTUnwrap(body["user"] as? [String: Any])
+        return APIAccount(id: try XCTUnwrap(user["id"] as? Int), token: try XCTUnwrap(body["token"] as? String))
+    }
+
+    @MainActor
+    private func api(_ method: String, _ path: String, _ body: [String: Any], token: String? = nil) async throws
+        -> [String: Any] {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:8080/api/v1" + path)!)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch let error as URLError where error.code == .cannotConnectToHost {
+            throw XCTSkip("MoneyMate backend is not running on 127.0.0.1:8080")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        XCTAssertTrue((200..<300).contains(status),
+                      "\(method) \(path) returned \(status): \(String(decoding: data, as: UTF8.self))")
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    // MARK: - UI helpers
 
     @MainActor
     private func register(_ app: XCUIApplication, name: String, email: String, password: String) {
