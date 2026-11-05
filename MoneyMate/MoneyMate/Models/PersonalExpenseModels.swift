@@ -2,15 +2,28 @@
 //  PersonalExpenseModels.swift
 //  MoneyMate
 //
-//  Turns the backend's personal expenses into what the Transactions screen shows:
+//  Turns the backend's personal income and expenses into what the Transactions screen shows:
 //  month sections, the summary card, and search/filter. Kept free of SwiftUI so it can be tested.
 //
 
 import Foundation
 
+enum EntryType: String, CaseIterable, Identifiable {
+    case expense, income
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+
+    /// The categories the backend accepts for this type.
+    var categories: [TransactionCategory] {
+        self == .income ? TransactionCategory.earning : TransactionCategory.spending
+    }
+}
+
 extension TransactionCategory {
     /// Spending categories the backend accepts (everything except income).
     static let spending: [TransactionCategory] = allCases.filter { $0 != .income }
+    static let earning: [TransactionCategory] = [.income, .other]
 
     /// Unknown names fall back to `.other` so a newer backend can't break the screen.
     init(serverName: String) {
@@ -34,22 +47,27 @@ enum CalendarDay {
 }
 
 enum PersonalExpenseLedger {
-    /// Expenses are money going out, so rows show negative amounts.
+    /// Income rows show positive amounts and expense rows negative ones.
     static func item(_ expense: APIPersonalExpense, calendar: Calendar = .current) -> TransactionItem {
-        TransactionItem(merchant: expense.title,
-                        category: TransactionCategory(serverName: expense.category),
-                        date: CalendarDay.date(from: expense.date, calendar: calendar) ?? .now,
-                        amount: -Money.decimal(expense.amountCents),
-                        expenseId: expense.id)
+        let amount = Money.decimal(expense.amountCents)
+        return TransactionItem(merchant: expense.title,
+                               category: TransactionCategory(serverName: expense.category),
+                               date: CalendarDay.date(from: expense.date, calendar: calendar) ?? .now,
+                               amount: expense.isIncome ? amount : -amount,
+                               expenseId: expense.id)
     }
 
-    /// Only expenses matching the filter and search text (title or category, case-insensitive).
+    /// Only entries matching the filter and search text (title or category, case-insensitive).
     static func visible(_ expenses: [APIPersonalExpense], filter: TransactionFilter,
                         search: String) -> [APIPersonalExpense] {
-        guard filter != .income else { return [] }
+        let matchingType = switch filter {
+        case .all: expenses
+        case .income: expenses.filter(\.isIncome)
+        case .expenses: expenses.filter { !$0.isIncome }
+        }
         let query = search.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return expenses }
-        return expenses.filter {
+        guard !query.isEmpty else { return matchingType }
+        return matchingType.filter {
             $0.title.localizedCaseInsensitiveContains(query) || $0.category.localizedCaseInsensitiveContains(query)
         }
     }
@@ -76,24 +94,25 @@ enum PersonalExpenseLedger {
             }
     }
 
-    /// There is no income tracking yet, so income is zero and the net balance is minus spending.
-    /// `netChange` compares this month's net with last month's (0 when last month had no spending).
+    /// Net balance is income minus spending. `netChange` compares this month's net with last
+    /// month's, relative to last month's size (0 when last month had no entries).
     static func summary(_ expenses: [APIPersonalExpense], now: Date = .now,
                         calendar: Calendar = .current) -> TransactionsSummary {
-        let total = expenses.reduce(Decimal(0)) { $0 + Money.decimal($1.amountCents) }
-        func spent(monthsAgo: Int) -> Int64 {
+        let income = expenses.filter(\.isIncome).reduce(Decimal(0)) { $0 + Money.decimal($1.amountCents) }
+        let spending = expenses.filter { !$0.isIncome }.reduce(Decimal(0)) { $0 + Money.decimal($1.amountCents) }
+        func net(monthsAgo: Int) -> Int64 {
             guard let month = calendar.date(byAdding: .month, value: -monthsAgo, to: now) else { return 0 }
             return expenses
                 .filter { expense in
                     CalendarDay.date(from: expense.date, calendar: calendar)
                         .map { calendar.isDate($0, equalTo: month, toGranularity: .month) } ?? false
                 }
-                .reduce(0) { $0 + $1.amountCents }
+                .reduce(0) { $0 + ($1.isIncome ? $1.amountCents : -$1.amountCents) }
         }
-        let thisMonth = spent(monthsAgo: 0)
-        let lastMonth = spent(monthsAgo: 1)
-        // Net is minus spending, so spending less than last month is a positive change.
-        let change = lastMonth == 0 ? 0 : Double(lastMonth - thisMonth) / Double(lastMonth)
-        return TransactionsSummary(totalIncome: 0, totalExpenses: total, netBalance: -total, netChange: change)
+        let thisMonth = net(monthsAgo: 0)
+        let lastMonth = net(monthsAgo: 1)
+        let change = lastMonth == 0 ? 0 : Double(thisMonth - lastMonth) / Double(abs(lastMonth))
+        return TransactionsSummary(totalIncome: income, totalExpenses: spending,
+                                   netBalance: income - spending, netChange: change)
     }
 }

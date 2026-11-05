@@ -1,6 +1,6 @@
 # Personal Expenses API
 
-A user's own spending, separate from group expenses. Every route needs a bearer token, and
+A user's own income and spending, separate from group expenses. Every route needs a bearer token, and
 users only ever see, edit, or delete their own expenses. Someone else's expense is reported as
 `expense_not_found`, so its existence is never revealed.
 
@@ -11,8 +11,9 @@ linking expenses to budgets later.)
 
 | Field | Rule |
 |---|---|
+| `type` | Optional. `"expense"` (default) or `"income"` |
 | `title` | String, 1 to 100 characters after trimming |
-| `category` | One of `housing`, `groceries`, `dining`, `transportation`, `entertainment`, `shopping`, `utilities`, `travel`, `other` (case-insensitive, stored lowercase) |
+| `category` | For expenses: one of `housing`, `groceries`, `dining`, `transportation`, `entertainment`, `shopping`, `utilities`, `travel`, `other`. For income: `income` or `other`. Case-insensitive, stored lowercase |
 | `amount_cents` | Positive integer cents |
 | `date` | A real calendar date written as `YYYY-MM-DD` |
 
@@ -21,6 +22,7 @@ linking expenses to budgets later.)
 ```json
 {
   "id": 4,
+  "type": "expense",
   "title": "Lunch",
   "category": "dining",
   "amount_cents": 1200,
@@ -58,7 +60,7 @@ Deletes one of the requester's expenses. **204 No Content**, with an empty body.
 |---:|---|---|
 | 400 | `invalid_json` | Body is not a JSON object |
 | 400 | `unknown_field` | Body has a field not listed above |
-| 400 | `invalid_title` / `invalid_category` / `invalid_money` / `invalid_date` | A field breaks its rule |
+| 400 | `invalid_type` / `invalid_title` / `invalid_category` / `invalid_money` / `invalid_date` | A field breaks its rule |
 | 400 | `invalid_pagination` | `page` or `page_size` is not a positive integer |
 | 401 | `missing_token` / `invalid_token` | No or bad bearer token |
 | 404 | `expense_not_found` | No such expense **for this user** (`PUT` and `DELETE`) |

@@ -21,7 +21,7 @@ from balances_integration import (
 
 SUMMARY_KEYS = {
     "month", "total_spent_cents", "personal_spent_cents", "group_share_cents",
-    "budget_cents", "remaining_budget_cents", "groups",
+    "total_income_cents", "budget_cents", "remaining_budget_cents", "groups",
 }
 
 
@@ -82,6 +82,15 @@ def run(server):
             assert status == 201, (status, body)
             summary = dashboard(base, ana_token)
             assert summary["personal_spent_cents"] == 1250, summary
+            assert summary["total_spent_cents"] == 6250, summary
+
+            status, body = request(base, "POST", "/api/v1/personal-expenses", {
+                "type": "income", "title": "Part-time job", "category": "income",
+                "amount_cents": 50000, "date": today,
+            }, ana_token)
+            assert status == 201, (status, body)
+            summary = dashboard(base, ana_token)
+            assert summary["total_income_cents"] == 50000, summary
             assert summary["total_spent_cents"] == 6250, summary
 
             other = dashboard(base, ben_token)

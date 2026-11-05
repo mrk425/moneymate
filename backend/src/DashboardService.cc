@@ -1,6 +1,6 @@
 /*
-This file builds the dashboard summary: monthly spending, remaining budget, and the user's net
-balance in each group, calculated the same way as GET /groups/{id}/balances.
+This file builds the dashboard summary: monthly spending and income, remaining budget, and the
+user's net balance in each group, calculated the same way as GET /groups/{id}/balances.
 */
 
 #include "moneymate/DashboardService.h"
@@ -27,12 +27,12 @@ namespace moneymate
         }
 
         // Both date formats start with "YYYY-MM", so the first seven characters are the month.
-        std::int64_t personalSpentCents(std::int64_t user_id, const std::string &month)
+        std::int64_t personalTotalCents(std::int64_t user_id, const std::string &type, const std::string &month)
         {
             const auto rows = Database::instance().client()->execSqlSync(
                 "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM user_expenses "
-                "WHERE user_id = ? AND substr(date, 1, 7) = ?",
-                user_id, month);
+                "WHERE user_id = ? AND type = ? AND substr(date, 1, 7) = ?",
+                user_id, type, month);
             return rows[0]["total"].as<std::int64_t>();
         }
 
@@ -132,7 +132,7 @@ namespace moneymate
 
     Json::Value DashboardService::summary(std::int64_t user_id, const std::string &month) const
     {
-        const auto personal = personalSpentCents(user_id, month);
+        const auto personal = personalTotalCents(user_id, "expense", month);
         const auto group_share = groupShareCents(user_id, month);
         const auto spent = checkedAdd(personal, group_share);
         const auto budget = budgetCents(user_id);
@@ -142,6 +142,7 @@ namespace moneymate
         response["total_spent_cents"] = Json::Int64(spent);
         response["personal_spent_cents"] = Json::Int64(personal);
         response["group_share_cents"] = Json::Int64(group_share);
+        response["total_income_cents"] = Json::Int64(personalTotalCents(user_id, "income", month));
         response["budget_cents"] = optionalCents(budget);
         response["remaining_budget_cents"] = optionalCents(remainingBudgetCents(budget, spent));
         response["groups"] = groupBalances(user_id);

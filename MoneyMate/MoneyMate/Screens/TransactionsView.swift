@@ -2,8 +2,8 @@
 //  TransactionsView.swift
 //  MoneyMate
 //
-//  Transactions screen: filter bar, summary stats, and the user's personal expenses
-//  grouped by month, loaded from /api/v1/personal-expenses. Tap Add or a row to change them.
+//  Transactions screen: filter bar, summary stats, and the user's personal income and
+//  expenses grouped by month, loaded from /api/v1/personal-expenses. Tap Add or a row to change them.
 //
 
 import SwiftUI
@@ -62,7 +62,7 @@ struct TransactionsView: View {
                 } else if !hasLoaded {
                     ProgressView().frame(maxWidth: .infinity)
                 } else if sections.isEmpty {
-                    Text(expenses.isEmpty ? "No expenses yet. Tap Add to record one." : "Nothing matches.")
+                    Text(expenses.isEmpty ? "No entries yet. Tap Add to record income or an expense." : "Nothing matches.")
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.secondaryText)
                 }

@@ -17,6 +17,7 @@ struct PersonalExpenseRecord {
     std::int64_t amount_cents;
     std::string date;
     std::string created_at;
+    std::string type;
 };
 
 // Every method is scoped by user_id, so one user's expenses are invisible to everyone else.

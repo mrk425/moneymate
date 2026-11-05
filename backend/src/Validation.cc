@@ -346,9 +346,27 @@ namespace moneymate
         return categories;
     }
 
+    const std::vector<std::string> &personalIncomeCategories()
+    {
+        static const std::vector<std::string> categories{"income", "other"};
+        return categories;
+    }
+
     PersonalExpenseInput validatePersonalExpense(const Json::Value &json)
     {
-        requireOnlyFields(json, {"title", "category", "amount_cents", "date"});
+        requireOnlyFields(json, {"title", "category", "amount_cents", "date", "type"});
+        std::string type = "expense";
+        if (json.isMember("type"))
+        {
+            if (!json["type"].isString() ||
+                (json["type"].asString() != "expense" && json["type"].asString() != "income"))
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_type",
+                                  "type must be \"expense\" or \"income\"");
+            }
+            type = json["type"].asString();
+        }
+
         if (!json.isMember("title") || !json["title"].isString())
         {
             throw DomainError(drogon::k400BadRequest, "invalid_title",
@@ -369,12 +387,14 @@ namespace moneymate
                            [](unsigned char c)
                            { return static_cast<char>(std::tolower(c)); });
         }
-        const auto &allowed = personalExpenseCategories();
+        const bool is_income = type == "income";
+        const auto &allowed = is_income ? personalIncomeCategories() : personalExpenseCategories();
         if (std::find(allowed.begin(), allowed.end(), category) == allowed.end())
         {
             throw DomainError(drogon::k400BadRequest, "invalid_category",
-                              "category must be one of: housing, groceries, dining, transportation, "
-                              "entertainment, shopping, utilities, travel, other");
+                              is_income ? "category for income must be one of: income, other"
+                                        : "category must be one of: housing, groceries, dining, transportation, "
+                                          "entertainment, shopping, utilities, travel, other");
         }
 
         if (!json.isMember("amount_cents"))
@@ -408,7 +428,7 @@ namespace moneymate
             throw invalid_date;
         }
 
-        return {std::move(title), std::move(category), amount_cents, date};
+        return {std::move(title), std::move(category), amount_cents, date, std::move(type)};
     }
 
     std::int64_t positiveCents(const Json::Value &value, const std::string &field)

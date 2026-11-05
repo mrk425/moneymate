@@ -1,5 +1,5 @@
 /*
-This file stores a user's own (non-group) expenses. Every query filters by user_id, so a user
+This file stores a user's own (non-group) income and expenses. Every query filters by user_id, so a user
 can only ever read, change, or delete their own rows.
 */
 
@@ -13,7 +13,7 @@ namespace moneymate
 {
     namespace
     {
-        constexpr const char *kColumns = "id, user_id, title, category, amount_cents, date, created_at";
+        constexpr const char *kColumns = "id, user_id, title, category, amount_cents, date, created_at, type";
 
         PersonalExpenseRecord recordFromRow(const drogon::orm::Row &row)
         {
@@ -23,7 +23,8 @@ namespace moneymate
                     row["category"].as<std::string>(),
                     row["amount_cents"].as<std::int64_t>(),
                     row["date"].as<std::string>(),
-                    row["created_at"].as<std::string>()};
+                    row["created_at"].as<std::string>(),
+                    row["type"].as<std::string>()};
         }
     } // namespace
 
@@ -31,10 +32,10 @@ namespace moneymate
                                                             const PersonalExpenseInput &input) const
     {
         const auto rows = Database::instance().client()->execSqlSync(
-            std::string("INSERT INTO user_expenses(user_id, title, category, amount_cents, date, created_at) "
-                        "VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) RETURNING ") +
+            std::string("INSERT INTO user_expenses(user_id, title, category, amount_cents, date, type, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) RETURNING ") +
                 kColumns,
-            user_id, input.title, input.category, input.amount_cents, input.date);
+            user_id, input.title, input.category, input.amount_cents, input.date, input.type);
         return recordFromRow(rows[0]);
     }
 
@@ -58,10 +59,10 @@ namespace moneymate
         std::int64_t user_id, std::int64_t expense_id, const PersonalExpenseInput &input) const
     {
         const auto rows = Database::instance().client()->execSqlSync(
-            std::string("UPDATE user_expenses SET title = ?, category = ?, amount_cents = ?, date = ? "
+            std::string("UPDATE user_expenses SET title = ?, category = ?, amount_cents = ?, date = ?, type = ? "
                         "WHERE id = ? AND user_id = ? RETURNING ") +
                 kColumns,
-            input.title, input.category, input.amount_cents, input.date, expense_id, user_id);
+            input.title, input.category, input.amount_cents, input.date, input.type, expense_id, user_id);
         if (rows.empty())
             return std::nullopt;
         return recordFromRow(rows[0]);

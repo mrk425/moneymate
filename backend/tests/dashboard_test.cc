@@ -55,6 +55,14 @@ namespace
             user_id, category, category, cents, date, budget_id);
     }
 
+    void insertIncome(std::int64_t user_id, std::int64_t cents, const std::string &date)
+    {
+        moneymate::Database::instance().client()->execSqlSync(
+            "INSERT INTO user_expenses(user_id, title, category, amount_cents, date, type, created_at) "
+            "VALUES (?, 'Pay', 'income', ?, ?, 'income', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+            user_id, cents, date);
+    }
+
     void expectInvalidMonth(const std::string &month)
     {
         try
@@ -130,8 +138,8 @@ int main(int argc, char **argv)
         auto summary = moneymate::DashboardService().summary(1, current);
         require(summary["month"].asString() == current, "month not echoed");
         require(summary["total_spent_cents"].asInt64() == 0 && summary["personal_spent_cents"].asInt64() == 0 &&
-                    summary["group_share_cents"].asInt64() == 0,
-                "new user spending is not zero");
+                    summary["group_share_cents"].asInt64() == 0 && summary["total_income_cents"].asInt64() == 0,
+                "new user totals are not zero");
         require(summary["budget_cents"].isNull() && summary["remaining_budget_cents"].isNull(),
                 "new user should have no budget");
         require(summary["groups"].isArray() && summary["groups"].empty(), "new user should have no groups");
@@ -149,6 +157,8 @@ int main(int argc, char **argv)
         insertPersonalExpense(1, monthly, "dining", 2500, current + "-28");
         insertPersonalExpense(1, monthly, "groceries", 7777, "2000-01-15");
         insertPersonalExpense(4, other_budget, "groceries", 8888, this_month_day);
+        insertIncome(1, 120000, this_month_day);
+        insertIncome(1, 5000, "2000-01-20");
 
         moneymate::GroupRepository groups;
         const auto apartment = groups.create("Apartment", 1);
@@ -165,7 +175,8 @@ int main(int argc, char **argv)
             4, unrelated.id, moneymate::ExpenseCreateInput{"Solo", "", 50000, 4, {{4, 50000}}});
 
         summary = moneymate::DashboardService().summary(1, current);
-        require(summary["personal_spent_cents"].asInt64() == 7500, "personal spending is wrong");
+        require(summary["personal_spent_cents"].asInt64() == 7500, "income should not count as spending");
+        require(summary["total_income_cents"].asInt64() == 120000, "income total is wrong");
         require(summary["group_share_cents"].asInt64() == 7000, "group share should count only user 1's splits");
         require(summary["total_spent_cents"].asInt64() == 14500, "total spending is wrong");
         require(summary["budget_cents"].asInt64() == 75000, "budget total is wrong");
@@ -195,7 +206,8 @@ int main(int argc, char **argv)
         require(summary["remaining_budget_cents"].asInt64() == -9500, "over-budget amount is wrong");
 
         summary = moneymate::DashboardService().summary(1, "2000-01");
-        require(summary["personal_spent_cents"].asInt64() == 7777 && summary["group_share_cents"].asInt64() == 0,
+        require(summary["personal_spent_cents"].asInt64() == 7777 && summary["group_share_cents"].asInt64() == 0 &&
+                    summary["total_income_cents"].asInt64() == 5000,
                 "past month spending is wrong");
         require(summary["remaining_budget_cents"].asInt64() == 75000 - 7777, "past month remaining is wrong");
 

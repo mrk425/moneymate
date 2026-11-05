@@ -16,6 +16,7 @@ namespace moneymate
         {
             Json::Value value(Json::objectValue);
             value["id"] = Json::Int64(expense.id);
+            value["type"] = expense.type;
             value["title"] = expense.title;
             value["category"] = expense.category;
             value["amount_cents"] = Json::Int64(expense.amount_cents);

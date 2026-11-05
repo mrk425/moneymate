@@ -5,8 +5,8 @@ Errors use the standard envelope `{ "error": { "code": "...", "message": "..." }
 
 ## GET /api/v1/dashboard
 
-Everything the student's dashboard shows at a glance, in one call: total spending for a
-month, remaining budget, and their net balance in every group they belong to.
+Everything the student's dashboard shows at a glance, in one call: total spending and income
+for a month, remaining budget, and their net balance in every group they belong to.
 
 **Query parameters**
 
@@ -19,7 +19,10 @@ total_spent_cents      = personal_spent_cents + group_share_cents
 remaining_budget_cents = budget_cents - total_spent_cents
 ```
 
-- `personal_spent_cents`: the student's personal expenses (`/api/v1/personal-expenses`) dated in `month`.
+- `personal_spent_cents`: the student's personal expenses (`/api/v1/personal-expenses` with
+  `type: "expense"`) dated in `month`.
+- `total_income_cents`: the student's personal income entries (`type: "income"`) dated in
+  `month`. Income does not reduce spending or add to the budget.
 - `group_share_cents`: the student's **share** of group expenses created in `month`, not
   the full amount of expenses they paid for.
 - `budget_cents`: the sum of `planned_amount_cents` over all of the student's budget
@@ -38,6 +41,7 @@ remaining_budget_cents = budget_cents - total_spent_cents
   "total_spent_cents": 14500,
   "personal_spent_cents": 7500,
   "group_share_cents": 7000,
+  "total_income_cents": 120000,
   "budget_cents": 75000,
   "remaining_budget_cents": 60500,
   "groups": [
