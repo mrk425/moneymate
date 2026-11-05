@@ -17,6 +17,7 @@ struct GroupDetailView: View {
     private enum Sheet: Identifiable {
         case addMember, addExpense, settleUp
         case expense(APIExpense)
+        case editExpense(APIExpense)
 
         var id: String {
             switch self {
@@ -24,6 +25,7 @@ struct GroupDetailView: View {
             case .addExpense: "addExpense"
             case .settleUp: "settleUp"
             case .expense(let expense): "expense-\(expense.id)"
+            case .editExpense(let expense): "edit-expense-\(expense.id)"
             }
         }
     }
@@ -106,7 +108,15 @@ struct GroupDetailView: View {
                     SettleUpSheet(groupId: group.id, senderId: userId, balances: balances) { await load() }
                 }
             case .expense(let expense):
-                ExpenseDetailSheet(expense: expense, displayName: displayName)
+                // Only the payer can edit, so nobody else sees a button that would fail.
+                ExpenseDetailSheet(expense: expense, displayName: displayName,
+                                   onEdit: expense.paidByUserId == userId
+                                       ? { self.sheet = .editExpense(expense) } : nil)
+            case .editExpense(let expense):
+                if let userId {
+                    AddExpenseSheet(groupId: group.id, payerId: userId, members: members,
+                                    existing: expense) { await load() }
+                }
             }
         }
     }
@@ -335,8 +345,11 @@ private struct AddExpenseSheet: View {
     let groupId: Int64
     let payerId: Int64
     let members: [APIGroupMember]
+    /// When set, the form edits this expense instead of adding a new one.
+    var existing: APIExpense? = nil
     let onAdded: () async -> Void
 
+    @State private var didPrefill = false
     @State private var title = ""
     @State private var description = ""
     @State private var amount = ""
@@ -347,7 +360,8 @@ private struct AddExpenseSheet: View {
     @State private var isSaving = false
 
     var body: some View {
-        FormSheet(title: "Add Expense", isSaving: isSaving, errorMessage: errorMessage) {
+        FormSheet(title: existing == nil ? "Add Expense" : "Edit Expense",
+                  isSaving: isSaving, errorMessage: errorMessage) {
             Section {
                 TextField("Title", text: $title)
                 TextField("Amount", text: $amount)
@@ -378,6 +392,30 @@ private struct AddExpenseSheet: View {
             }
         } onSave: {
             await save()
+        }
+        .onAppear(perform: prefill)
+    }
+
+    /// Fills the form from `existing` once. An even split shows as "Equally" with the same
+    /// people ticked; anything else shows as "Custom" with each person's amount.
+    private func prefill() {
+        guard let existing, !didPrefill else { return }
+        didPrefill = true
+        title = existing.title
+        description = existing.description
+        amount = Money.text(existing.amountCents)
+
+        let shares = Dictionary(uniqueKeysWithValues: existing.splits.map { ($0.userId, $0.shareAmountCents) })
+        let includedIds = members.map(\.id).filter { shares[$0] != nil }
+        let evenShares = Dictionary(uniqueKeysWithValues:
+            Money.equalSplits(amountCents: existing.amountCents, userIds: includedIds)
+                .map { ($0.userId, $0.shareAmountCents) })
+        if evenShares == shares {
+            mode = .equal
+            excluded = Set(members.map(\.id).filter { shares[$0] == nil })
+        } else {
+            mode = .custom
+            customAmounts = shares.mapValues(Money.text)
         }
     }
 
@@ -454,12 +492,17 @@ private struct AddExpenseSheet: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            try await session.createExpense(groupId: groupId, expense: ExpenseCreateRequest(
+            let request = ExpenseCreateRequest(
                 title: trimmedTitle,
                 description: trimmedDescription.isEmpty ? nil : trimmedDescription,
                 amountCents: amountCents,
                 paidByUserId: payerId,
-                splits: splits))
+                splits: splits)
+            if let existing {
+                try await session.updateExpense(groupId: groupId, expenseId: existing.id, expense: request)
+            } else {
+                try await session.createExpense(groupId: groupId, expense: request)
+            }
             await onAdded()
             dismiss()
         } catch {
@@ -547,6 +590,8 @@ private struct ExpenseDetailSheet: View {
 
     let expense: APIExpense
     let displayName: (Int64) -> String
+    /// Nil hides the Edit button (the requester didn't pay for this expense).
+    var onEdit: (() -> Void)? = nil
 
     @State private var photo: PhotosPickerItem?
     @State private var isImportingFile = false
@@ -586,6 +631,12 @@ private struct ExpenseDetailSheet: View {
             .navigationTitle(expense.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let onEdit {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Edit", action: onEdit)
+                            .disabled(isWorking)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     if isWorking {
                         ProgressView()

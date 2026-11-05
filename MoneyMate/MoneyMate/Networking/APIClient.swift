@@ -108,6 +108,12 @@ struct APIClient {
         try await send("POST", "/api/v1/groups/\(groupId)/expenses", body: expense, token: token)
     }
 
+    /// Replaces an expense's title, description, amount and splits. Only its payer may do this.
+    func updateExpense(token: String, groupId: Int64, expenseId: Int64,
+                       expense: ExpenseCreateRequest) async throws -> APIExpense {
+        try await send("PUT", "/api/v1/groups/\(groupId)/expenses/\(expenseId)", body: expense, token: token)
+    }
+
     func balances(token: String, groupId: Int64) async throws -> APIBalances {
         try await send("GET", "/api/v1/groups/\(groupId)/balances", token: token)
     }

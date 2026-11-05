@@ -28,6 +28,13 @@ struct ExpenseRecord {
 class ExpenseRepository {
   public:
     ExpenseRecord create(std::int64_t group_id, const ExpenseCreateInput& input) const;
+    // Empty when the expense does not exist in this group.
+    std::optional<std::int64_t> findPayer(std::int64_t group_id, std::int64_t expense_id) const;
+    // Replaces title, description, amount, and splits in one transaction; the receipt and
+    // created_at are kept. Empty when no expense in this group has the input's payer.
+    std::optional<ExpenseRecord> update(std::int64_t group_id,
+                                        std::int64_t expense_id,
+                                        const ExpenseCreateInput& input) const;
     std::vector<ExpenseRecord> listForGroup(std::int64_t group_id,
                                             std::int64_t page,
                                             std::int64_t page_size) const;

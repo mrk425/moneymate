@@ -197,6 +197,44 @@ int main(int argc, char **argv)
         expectError([&] { moneymate::ExpenseService().list(4, group.id, 1, 50); },
                     drogon::k403Forbidden, "not_group_member");
 
+        // Editing: the payer replaces the title, amount, and splits; created_at stays.
+        const auto expense_id = uneven_json["id"].asInt64();
+        const moneymate::ExpenseCreateInput edited{"Dinner (fixed)", "typo", 90, 1, {{2, 45}, {1, 45}}};
+        const auto edited_json = moneymate::ExpenseService().update(1, group.id, expense_id, edited);
+        require(edited_json["id"].asInt64() == expense_id, "edit changed the expense id");
+        require(edited_json["title"].asString() == "Dinner (fixed)" &&
+                    edited_json["description"].asString() == "typo" &&
+                    edited_json["amount_cents"].asInt64() == 90,
+                "edit did not change the expense fields");
+        require(edited_json["created_at"].asString() == uneven_json["created_at"].asString(),
+                "edit changed created_at");
+        require(edited_json["splits"].size() == 2 &&
+                    edited_json["splits"][0]["user_id"].asInt64() == 1 &&
+                    edited_json["splits"][1]["user_id"].asInt64() == 2,
+                "edited splits were not replaced and sorted");
+        const auto stored_splits = database.client()->execSqlSync(
+            "SELECT count(*) AS count, sum(share_amount_cents) AS total FROM expense_splits "
+            "WHERE expense_id = ?", expense_id);
+        require(stored_splits[0]["count"].as<int>() == 2 && stored_splits[0]["total"].as<int>() == 90,
+                "old split rows were not removed");
+
+        auto edited_by_other = edited;
+        edited_by_other.paid_by_user_id = 2;
+        expectError([&] { moneymate::ExpenseService().update(2, group.id, expense_id, edited_by_other); },
+                    drogon::k403Forbidden, "not_expense_payer");
+        expectError([&] { moneymate::ExpenseService().update(4, group.id, expense_id, edited); },
+                    drogon::k403Forbidden, "not_group_member");
+        expectError([&] { moneymate::ExpenseService().update(1, group.id, 999999, edited); },
+                    drogon::k404NotFound, "expense_not_found");
+        expectError([&] { moneymate::ExpenseService().update(4, unrelated_group.id, expense_id, edited); },
+                    drogon::k404NotFound, "expense_not_found");
+        expectError([&] { moneymate::ExpenseService().update(1, group.id, expense_id, edited_by_other); },
+                    drogon::k422UnprocessableEntity, "payer_mismatch");
+        auto edited_with_outsider = edited;
+        edited_with_outsider.splits[0].user_id = 4;
+        expectError([&] { moneymate::ExpenseService().update(1, group.id, expense_id, edited_with_outsider); },
+                    drogon::k422UnprocessableEntity, "participant_not_group_member");
+
         database.client()->execSqlSync(
             "CREATE TRIGGER fail_second_split BEFORE INSERT ON expense_splits "
             "WHEN NEW.user_id = 2 BEGIN SELECT RAISE(ABORT, 'forced split failure'); END");
@@ -219,6 +257,27 @@ int main(int argc, char **argv)
             "SELECT count(*) AS count FROM expense_splits es "
             "LEFT JOIN expenses e ON e.id = es.expense_id WHERE e.id IS NULL");
         require(orphan_count[0]["count"].as<int>() == 0, "failed write left split rows");
+
+        // A failed edit must leave the previous version untouched.
+        const moneymate::ExpenseCreateInput failing_edit{"Must Not Stick", "", 100, 1, {{1, 50}, {2, 50}}};
+        bool edit_failed = false;
+        try
+        {
+            moneymate::ExpenseRepository().update(group.id, expense_id, failing_edit);
+        }
+        catch (const std::exception &)
+        {
+            edit_failed = true;
+        }
+        require(edit_failed, "forced split insert during edit did not fail");
+        const auto after_failed_edit = database.client()->execSqlSync(
+            "SELECT e.title, e.amount_cents, "
+            "(SELECT count(*) FROM expense_splits WHERE expense_id = e.id) AS split_count "
+            "FROM expenses e WHERE e.id = ?", expense_id);
+        require(after_failed_edit[0]["title"].as<std::string>() == "Dinner (fixed)" &&
+                    after_failed_edit[0]["amount_cents"].as<int>() == 90 &&
+                    after_failed_edit[0]["split_count"].as<int>() == 2,
+                "failed edit was not rolled back");
     }
     catch (const std::exception &error)
     {

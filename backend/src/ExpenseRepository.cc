@@ -61,6 +61,58 @@ namespace moneymate
         }
     }
 
+    std::optional<std::int64_t> ExpenseRepository::findPayer(std::int64_t group_id,
+                                                             std::int64_t expense_id) const
+    {
+        // Scoping by group_id makes an expense from another group look nonexistent.
+        const auto rows = Database::instance().client()->execSqlSync(
+            "SELECT paid_by FROM expenses WHERE id = ? AND group_id = ?", expense_id, group_id);
+        if (rows.empty())
+            return std::nullopt;
+        return rows[0]["paid_by"].as<std::int64_t>();
+    }
+
+    std::optional<ExpenseRecord> ExpenseRepository::update(std::int64_t group_id,
+                                                           std::int64_t expense_id,
+                                                           const ExpenseCreateInput &input) const
+    {
+        auto transaction = Database::instance().transaction();
+        try
+        {
+            const auto rows = transaction->execSqlSync(
+                "UPDATE expenses SET title = ?, description = ?, amount_cents = ? "
+                "WHERE id = ? AND group_id = ? AND paid_by = ? "
+                "RETURNING id, group_id, paid_by AS paid_by_user_id, title, description, "
+                "amount_cents, created_at",
+                input.title, input.description, input.amount_cents,
+                expense_id, group_id, input.paid_by_user_id);
+            if (rows.empty())
+            {
+                transaction->rollback();
+                return std::nullopt;
+            }
+            auto expense = expenseFromRow(rows[0]);
+            transaction->execSqlSync("DELETE FROM expense_splits WHERE expense_id = ?", expense_id);
+            expense.splits.reserve(input.splits.size());
+            for (const auto &split : input.splits)
+            {
+                transaction->execSqlSync(
+                    "INSERT INTO expense_splits(expense_id, user_id, share_amount_cents) VALUES (?, ?, ?)",
+                    expense_id, split.user_id, split.share_amount_cents);
+                expense.splits.push_back({split.user_id, split.share_amount_cents});
+            }
+            std::sort(expense.splits.begin(), expense.splits.end(),
+                      [](const ExpenseSplitRecord &left, const ExpenseSplitRecord &right)
+                      { return left.user_id < right.user_id; });
+            return expense;
+        }
+        catch (...)
+        {
+            transaction->rollback();
+            throw;
+        }
+    }
+
     std::vector<ExpenseRecord> ExpenseRepository::listForGroup(std::int64_t group_id,
                                                                std::int64_t page,
                                                                std::int64_t page_size) const
