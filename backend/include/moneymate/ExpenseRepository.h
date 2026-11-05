@@ -30,6 +30,8 @@ class ExpenseRepository {
     ExpenseRecord create(std::int64_t group_id, const ExpenseCreateInput& input) const;
     // Empty when the expense does not exist in this group.
     std::optional<std::int64_t> findPayer(std::int64_t group_id, std::int64_t expense_id) const;
+    // True when someone in the expense's splits is no longer a member of the group.
+    bool hasFormerMember(std::int64_t group_id, std::int64_t expense_id) const;
     // Replaces title, description, amount, and splits in one transaction; the receipt and
     // created_at are kept. Empty when no expense in this group has the input's payer.
     std::optional<ExpenseRecord> update(std::int64_t group_id,

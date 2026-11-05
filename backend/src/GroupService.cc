@@ -117,4 +117,46 @@ namespace moneymate
         return memberJson(*user);
     }
 
+    Json::Value GroupService::rename(std::int64_t requester_user_id,
+                                     std::int64_t group_id,
+                                     const GroupCreateInput &input) const
+    {
+        GroupAuthorizationService().requireMember(group_id, requester_user_id);
+        const auto group = GroupRepository().rename(group_id, input.name);
+        if (!group)
+            throw DomainError(drogon::k404NotFound, "group_not_found", "Group not found");
+        LOG_INFO << "group.renamed group_id=" << group_id
+                 << " actor_user_id=" << requester_user_id;
+        return groupJson(*group);
+    }
+
+    Json::Value GroupService::leave(std::int64_t requester_user_id, std::int64_t group_id) const
+    {
+        GroupAuthorizationService().requireMember(group_id, requester_user_id);
+        const auto result = GroupRepository().leave(group_id, requester_user_id);
+        switch (result.outcome)
+        {
+        case LeaveOutcome::NotMember:
+            // Only reachable if the requester left in another request after the check above.
+            throw DomainError(drogon::k403Forbidden, "not_group_member", "Group membership required");
+        case LeaveOutcome::LastMember:
+            throw DomainError(drogon::k409Conflict, "last_member_cannot_leave",
+                              "You are the only member of this group, so you cannot leave it");
+        case LeaveOutcome::BalanceNotSettled:
+            throw DomainError(drogon::k409Conflict, "balance_not_settled",
+                              "Settle up until your balance in this group is zero before leaving");
+        case LeaveOutcome::Left:
+            break;
+        }
+        LOG_INFO << "group.member_left group_id=" << group_id
+                 << " user_id=" << requester_user_id;
+
+        Json::Value response(Json::objectValue);
+        response["group_id"] = Json::Int64(group_id);
+        response["user_id"] = Json::Int64(requester_user_id);
+        response["new_owner_user_id"] =
+            result.new_owner_user_id ? Json::Value(Json::Int64(*result.new_owner_user_id)) : Json::Value();
+        return response;
+    }
+
 } // namespace moneymate

@@ -2,10 +2,10 @@
 //  GroupDetailView.swift
 //  MoneyMate
 //
-//  One group: balances, shared expenses, members, and the actions on them
-//  (add member, add expense, settle up, receipts). The backend does all the
-//  calculating and enforces the rules; the screen only offers what's allowed:
-//  the owner adds members, and you can only log what you paid.
+//  One group: balances, who pays whom, shared expenses, members, and the actions on them
+//  (add member, add expense, settle up, receipts, rename, leave). The backend does all
+//  the calculating and enforces the rules; the screen only offers what's allowed:
+//  the owner adds members, you can only log what you paid, and you leave only when even.
 //
 
 import PhotosUI
@@ -15,7 +15,9 @@ import UniformTypeIdentifiers
 
 struct GroupDetailView: View {
     private enum Sheet: Identifiable {
-        case addMember, addExpense, settleUp
+        case addMember, addExpense, rename
+        /// `recipientId` preselects who you paid (from a suggested payment); nil lets you choose.
+        case settleUp(recipientId: Int64?)
         case expense(APIExpense)
         case editExpense(APIExpense)
 
@@ -23,7 +25,8 @@ struct GroupDetailView: View {
             switch self {
             case .addMember: "addMember"
             case .addExpense: "addExpense"
-            case .settleUp: "settleUp"
+            case .rename: "rename"
+            case .settleUp(let recipientId): "settleUp-\(recipientId.map(String.init) ?? "any")"
             case .expense(let expense): "expense-\(expense.id)"
             case .editExpense(let expense): "edit-expense-\(expense.id)"
             }
@@ -32,16 +35,28 @@ struct GroupDetailView: View {
 
     @Environment(SessionStore.self) private var session
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
 
     let group: APIGroup
 
     @State private var detail: APIGroupDetail?
     @State private var balances: [APIBalance] = []
     @State private var expenses: [APIExpense] = []
+    /// Nil until the first load, so the card doesn't flash "settled up" before it knows.
+    @State private var suggestions: [APISuggestedSettlement]?
     @State private var errorMessage: String?
     @State private var sheet: Sheet?
+    @State private var isConfirmingLeave = false
+    /// Why leaving isn't possible right now; shown instead of a request that would fail.
+    @State private var leaveBlockedReason: String?
+    @State private var isLeaving = false
+    @State private var hasLeft = false
 
     private var userId: Int64? { session.user?.id }
+    /// Both can change while the screen is open (a rename, or the owner leaving), so they
+    /// come from the latest fetch rather than the group this screen was opened with.
+    private var name: String { detail?.name ?? group.name }
+    private var ownerId: Int64 { detail?.createdByUserId ?? group.createdByUserId }
     private var members: [APIGroupMember] { detail?.members ?? [] }
     private var otherMembers: [APIGroupMember] { members.filter { $0.id != userId } }
 
@@ -49,7 +64,7 @@ struct GroupDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(group.name)
+                    Text(name)
                         .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(Theme.navy)
                     Text(members.count == 1 ? "1 member" : "\(members.count) members")
@@ -65,6 +80,10 @@ struct GroupDetailView: View {
 
                 GroupCard(title: "Balances") {
                     ForEach(balances) { BalanceRow(balance: $0, isCurrentUser: $0.userId == userId) }
+                }
+
+                if let suggestions, !otherMembers.isEmpty {
+                    suggestedPayments(suggestions)
                 }
 
                 GroupCard(title: "Expenses") {
@@ -84,7 +103,7 @@ struct GroupDetailView: View {
                 }
 
                 GroupCard(title: "Members") {
-                    ForEach(members) { MemberRow(member: $0, isOwner: $0.id == group.createdByUserId) }
+                    ForEach(members) { MemberRow(member: $0, isOwner: $0.id == ownerId) }
                 }
             }
             .padding(28)
@@ -99,23 +118,54 @@ struct GroupDetailView: View {
             await keepInSync()
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Rename Group", systemImage: "pencil") { sheet = .rename }
+                    Button("Leave Group", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                        requestLeave()
+                    }
+                } label: {
+                    Label("Group options", systemImage: "ellipsis.circle")
+                }
+                .accessibilityIdentifier("group.options")
+                .disabled(detail == nil || isLeaving)
+            }
+        }
+        .confirmationDialog("Leave \(name)?", isPresented: $isConfirmingLeave, titleVisibility: .visible) {
+            Button("Leave Group", role: .destructive) { Task { await leave() } }
+        } message: {
+            Text(ownerId == userId
+                 ? "It will disappear from your groups and another member will become the owner."
+                 : "It will disappear from your groups. The owner can add you back later.")
+        }
+        .alert("You can't leave yet", isPresented: Binding(
+            get: { leaveBlockedReason != nil },
+            set: { if !$0 { leaveBlockedReason = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(leaveBlockedReason ?? "")
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .addMember:
                 AddMemberSheet(groupId: group.id) { await load() }
+            case .rename:
+                RenameGroupSheet(groupId: group.id, currentName: name) { await load() }
             case .addExpense:
                 if let userId {
                     AddExpenseSheet(groupId: group.id, payerId: userId, members: members) { await load() }
                 }
-            case .settleUp:
+            case .settleUp(let recipientId):
                 if let userId {
-                    SettleUpSheet(groupId: group.id, senderId: userId, balances: balances) { await load() }
+                    SettleUpSheet(groupId: group.id, senderId: userId, balances: balances,
+                                  suggestions: suggestions ?? [], initialRecipientId: recipientId) { await load() }
                 }
             case .expense(let expense):
-                // Only the payer can edit, so nobody else sees a button that would fail.
+                // Only the payer can edit, and not once someone in the split has left the group
+                // (the backend refuses that), so nobody sees a button that would fail.
                 ExpenseDetailSheet(expense: expense, displayName: displayName,
-                                   onEdit: expense.paidByUserId == userId
-                                       ? { self.sheet = .editExpense(expense) } : nil)
+                                   onEdit: canEdit(expense) ? { self.sheet = .editExpense(expense) } : nil)
             case .editExpense(let expense):
                 if let userId {
                     AddExpenseSheet(groupId: group.id, payerId: userId, members: members,
@@ -143,20 +193,74 @@ struct GroupDetailView: View {
 
         if !otherMembers.isEmpty {
             Button {
-                sheet = .settleUp
+                sheet = .settleUp(recipientId: nil)
             } label: {
                 Label("Settle Up", systemImage: "arrow.left.arrow.right")
             }
             .buttonStyle(PrimaryButtonStyle())
         }
 
-        if group.createdByUserId == userId {
+        if ownerId == userId {
             Button {
                 sheet = .addMember
             } label: {
                 Label("Add Member", systemImage: "person.badge.plus")
             }
             .buttonStyle(PrimaryButtonStyle())
+        }
+    }
+
+    /// Story #20: the fewest payments that settle the whole group, from the backend's plan.
+    private func suggestedPayments(_ payments: [APISuggestedSettlement]) -> some View {
+        GroupCard(title: "Who Pays Whom") {
+            if payments.isEmpty {
+                Text("Everyone is settled up.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.secondaryText)
+            } else {
+                Text(payments.count == 1
+                     ? "1 payment settles everyone up."
+                     : "\(payments.count) payments settle everyone up.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.secondaryText)
+                ForEach(payments) { payment in
+                    // Only the payer can record a settlement, so only they get the button.
+                    SuggestedPaymentRow(payment: payment, userId: userId,
+                                        onSettle: payment.fromUserId == userId
+                                            ? { sheet = .settleUp(recipientId: payment.toUserId) } : nil)
+                }
+            }
+        }
+    }
+
+    private func canEdit(_ expense: APIExpense) -> Bool {
+        let memberIds = Set(members.map(\.id))
+        return expense.paidByUserId == userId && expense.splits.allSatisfy { memberIds.contains($0.userId) }
+    }
+
+    /// The backend only lets you leave at a zero balance and never as the last member,
+    /// so explain those cases up front instead of sending a request that would fail.
+    private func requestLeave() {
+        let myNet = balances.first { $0.userId == userId }?.netCents ?? 0
+        if otherMembers.isEmpty {
+            leaveBlockedReason = "You're the only member of this group."
+        } else if myNet != 0 {
+            leaveBlockedReason = "\(BalanceText.summary(netCents: myNet)) in this group. "
+                + "Settle up first so everyone's balances still add up."
+        } else {
+            isConfirmingLeave = true
+        }
+    }
+
+    private func leave() async {
+        isLeaving = true
+        defer { isLeaving = false }
+        do {
+            try await session.leaveGroup(id: group.id)
+            hasLeft = true
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -178,6 +282,7 @@ struct GroupDetailView: View {
                 return  // The screen went away.
             }
             // Don't change the data behind an open form, and stay quiet in the background.
+            guard !hasLeft else { return }
             guard sheet == nil, scenePhase == .active else { continue }
             await load()
         }
@@ -188,11 +293,14 @@ struct GroupDetailView: View {
             async let loadedDetail = session.group(id: group.id)
             async let loadedBalances = session.balances(groupId: group.id)
             async let loadedExpenses = session.expenses(groupId: group.id)
-            let (newDetail, newBalances, newExpenses) = try await (loadedDetail, loadedBalances, loadedExpenses)
+            async let loadedSuggestions = session.suggestedSettlements(groupId: group.id)
+            let (newDetail, newBalances, newExpenses, newSuggestions) =
+                try await (loadedDetail, loadedBalances, loadedExpenses, loadedSuggestions)
             // Assign only what changed, so a sync that finds nothing new doesn't redraw the screen.
             if detail != newDetail { detail = newDetail }
             if balances != newBalances { balances = newBalances }
             if expenses != newExpenses { expenses = newExpenses }
+            if suggestions != newSuggestions { suggestions = newSuggestions }
             if errorMessage != nil { errorMessage = nil }
         } catch where !error.isCancellation {
             errorMessage = error.localizedDescription
@@ -249,6 +357,41 @@ private struct BalanceRow: View {
 
     private func amount(_ cents: Int64) -> String {
         Money.decimal(cents).currency()
+    }
+}
+
+private struct SuggestedPaymentRow: View {
+    let payment: APISuggestedSettlement
+    let userId: Int64?
+    let onSettle: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "arrow.right.circle.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(involvesYou ? Theme.purple : Theme.secondaryText.opacity(0.6))
+            Text(sentence)
+                .font(.system(size: 15, weight: involvesYou ? .semibold : .regular))
+                .foregroundStyle(Theme.navy)
+            Spacer(minLength: 8)
+            Text(Money.decimal(payment.amountCents).currency())
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.navy)
+            if let onSettle {
+                Button("Settle", action: onSettle)
+                    .font(.system(size: 14, weight: .semibold))
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("suggested.settle.\(payment.toUserId)")
+            }
+        }
+    }
+
+    private var involvesYou: Bool { payment.fromUserId == userId || payment.toUserId == userId }
+
+    private var sentence: String {
+        if payment.fromUserId == userId { return "You pay \(payment.toName)" }
+        if payment.toUserId == userId { return "\(payment.fromName) pays you" }
+        return "\(payment.fromName) pays \(payment.toName)"
     }
 }
 
@@ -535,6 +678,55 @@ private struct AddExpenseSheet: View {
     }
 }
 
+// MARK: - Rename
+
+private struct RenameGroupSheet: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    let groupId: Int64
+    let onRenamed: () async -> Void
+    @State private var name: String
+    @State private var errorMessage: String?
+    @State private var isSaving = false
+
+    init(groupId: Int64, currentName: String, onRenamed: @escaping () async -> Void) {
+        self.groupId = groupId
+        self.onRenamed = onRenamed
+        _name = State(initialValue: currentName)
+    }
+
+    var body: some View {
+        FormSheet(title: "Rename Group", isSaving: isSaving, errorMessage: errorMessage) {
+            Section {
+                TextField("Group name", text: $name)
+            } footer: {
+                Text("Everyone in the group will see the new name.")
+            }
+        } onSave: {
+            await save()
+        }
+    }
+
+    private func save() async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Same limit as Validation.cc validateName (measured in UTF-8 bytes).
+        guard !trimmed.isEmpty, trimmed.utf8.count <= 100 else {
+            errorMessage = "Name must be 1 to 100 characters."
+            return
+        }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await session.renameGroup(id: groupId, name: trimmed)
+            await onRenamed()
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
 // MARK: - Settle up
 
 private struct SettleUpSheet: View {
@@ -544,6 +736,9 @@ private struct SettleUpSheet: View {
     let groupId: Int64
     let senderId: Int64
     let balances: [APIBalance]
+    /// The group's suggested payments; the ones you make decide the defaults.
+    var suggestions: [APISuggestedSettlement] = []
+    var initialRecipientId: Int64? = nil
     let onRecorded: () async -> Void
 
     @State private var recipientId: Int64?
@@ -574,9 +769,20 @@ private struct SettleUpSheet: View {
         .onChange(of: recipientId) { prefill() }
     }
 
-    /// Suggests the most that clears both your debt and what this person is owed.
+    private var myPayments: [APISuggestedSettlement] {
+        suggestions.filter { $0.fromUserId == senderId }
+    }
+
+    /// Defaults to a payment from the group's plan (story #20). For someone outside the plan it
+    /// suggests the most that clears both your debt and what this person is owed.
     private func prefill() {
-        if recipientId == nil { recipientId = recipients.first?.userId }
+        if recipientId == nil {
+            recipientId = initialRecipientId ?? myPayments.first?.toUserId ?? recipients.first?.userId
+        }
+        if let planned = myPayments.first(where: { $0.toUserId == recipientId }) {
+            amount = Money.text(planned.amountCents)
+            return
+        }
         let myNet = balances.first { $0.userId == senderId }?.netCents ?? 0
         let theirNet = balances.first { $0.userId == recipientId }?.netCents ?? 0
         let suggestion = min(-myNet, theirNet)
