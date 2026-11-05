@@ -161,6 +161,10 @@ final class SessionStore {
         try await authorized { api, token in try await api.balances(token: token, groupId: groupId).items }
     }
 
+    func suggestedSettlements(groupId: Int64) async throws -> [APISuggestedSettlement] {
+        try await authorized { api, token in try await api.suggestedSettlements(token: token, groupId: groupId).items }
+    }
+
     func recordSettlement(groupId: Int64, settlement: SettlementCreateRequest) async throws {
         _ = try await authorized { api, token in
             try await api.createSettlement(token: token, groupId: groupId, settlement: settlement)

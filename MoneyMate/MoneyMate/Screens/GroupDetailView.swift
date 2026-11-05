@@ -2,7 +2,7 @@
 //  GroupDetailView.swift
 //  MoneyMate
 //
-//  One group: balances, shared expenses, members, and the actions on them
+//  One group: balances, who pays whom, shared expenses, members, and the actions on them
 //  (add member, add expense, settle up, receipts). The backend does all the
 //  calculating and enforces the rules; the screen only offers what's allowed:
 //  the owner adds members, and you can only log what you paid.
@@ -15,7 +15,9 @@ import UniformTypeIdentifiers
 
 struct GroupDetailView: View {
     private enum Sheet: Identifiable {
-        case addMember, addExpense, settleUp
+        case addMember, addExpense
+        /// `recipientId` preselects who you paid (from a suggested payment); nil lets you choose.
+        case settleUp(recipientId: Int64?)
         case expense(APIExpense)
         case editExpense(APIExpense)
 
@@ -23,7 +25,7 @@ struct GroupDetailView: View {
             switch self {
             case .addMember: "addMember"
             case .addExpense: "addExpense"
-            case .settleUp: "settleUp"
+            case .settleUp(let recipientId): "settleUp-\(recipientId.map(String.init) ?? "any")"
             case .expense(let expense): "expense-\(expense.id)"
             case .editExpense(let expense): "edit-expense-\(expense.id)"
             }
@@ -38,6 +40,8 @@ struct GroupDetailView: View {
     @State private var detail: APIGroupDetail?
     @State private var balances: [APIBalance] = []
     @State private var expenses: [APIExpense] = []
+    /// Nil until the first load, so the card doesn't flash "settled up" before it knows.
+    @State private var suggestions: [APISuggestedSettlement]?
     @State private var errorMessage: String?
     @State private var sheet: Sheet?
 
@@ -65,6 +69,10 @@ struct GroupDetailView: View {
 
                 GroupCard(title: "Balances") {
                     ForEach(balances) { BalanceRow(balance: $0, isCurrentUser: $0.userId == userId) }
+                }
+
+                if let suggestions, !otherMembers.isEmpty {
+                    suggestedPayments(suggestions)
                 }
 
                 GroupCard(title: "Expenses") {
@@ -107,9 +115,10 @@ struct GroupDetailView: View {
                 if let userId {
                     AddExpenseSheet(groupId: group.id, payerId: userId, members: members) { await load() }
                 }
-            case .settleUp:
+            case .settleUp(let recipientId):
                 if let userId {
-                    SettleUpSheet(groupId: group.id, senderId: userId, balances: balances) { await load() }
+                    SettleUpSheet(groupId: group.id, senderId: userId, balances: balances,
+                                  suggestions: suggestions ?? [], initialRecipientId: recipientId) { await load() }
                 }
             case .expense(let expense):
                 // Only the payer can edit, so nobody else sees a button that would fail.
@@ -143,7 +152,7 @@ struct GroupDetailView: View {
 
         if !otherMembers.isEmpty {
             Button {
-                sheet = .settleUp
+                sheet = .settleUp(recipientId: nil)
             } label: {
                 Label("Settle Up", systemImage: "arrow.left.arrow.right")
             }
@@ -157,6 +166,29 @@ struct GroupDetailView: View {
                 Label("Add Member", systemImage: "person.badge.plus")
             }
             .buttonStyle(PrimaryButtonStyle())
+        }
+    }
+
+    /// Story #20: the fewest payments that settle the whole group, from the backend's plan.
+    private func suggestedPayments(_ payments: [APISuggestedSettlement]) -> some View {
+        GroupCard(title: "Who Pays Whom") {
+            if payments.isEmpty {
+                Text("Everyone is settled up.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.secondaryText)
+            } else {
+                Text(payments.count == 1
+                     ? "1 payment settles everyone up."
+                     : "\(payments.count) payments settle everyone up.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.secondaryText)
+                ForEach(payments) { payment in
+                    // Only the payer can record a settlement, so only they get the button.
+                    SuggestedPaymentRow(payment: payment, userId: userId,
+                                        onSettle: payment.fromUserId == userId
+                                            ? { sheet = .settleUp(recipientId: payment.toUserId) } : nil)
+                }
+            }
         }
     }
 
@@ -188,11 +220,14 @@ struct GroupDetailView: View {
             async let loadedDetail = session.group(id: group.id)
             async let loadedBalances = session.balances(groupId: group.id)
             async let loadedExpenses = session.expenses(groupId: group.id)
-            let (newDetail, newBalances, newExpenses) = try await (loadedDetail, loadedBalances, loadedExpenses)
+            async let loadedSuggestions = session.suggestedSettlements(groupId: group.id)
+            let (newDetail, newBalances, newExpenses, newSuggestions) =
+                try await (loadedDetail, loadedBalances, loadedExpenses, loadedSuggestions)
             // Assign only what changed, so a sync that finds nothing new doesn't redraw the screen.
             if detail != newDetail { detail = newDetail }
             if balances != newBalances { balances = newBalances }
             if expenses != newExpenses { expenses = newExpenses }
+            if suggestions != newSuggestions { suggestions = newSuggestions }
             if errorMessage != nil { errorMessage = nil }
         } catch where !error.isCancellation {
             errorMessage = error.localizedDescription
@@ -249,6 +284,41 @@ private struct BalanceRow: View {
 
     private func amount(_ cents: Int64) -> String {
         Money.decimal(cents).currency()
+    }
+}
+
+private struct SuggestedPaymentRow: View {
+    let payment: APISuggestedSettlement
+    let userId: Int64?
+    let onSettle: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "arrow.right.circle.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(involvesYou ? Theme.purple : Theme.secondaryText.opacity(0.6))
+            Text(sentence)
+                .font(.system(size: 15, weight: involvesYou ? .semibold : .regular))
+                .foregroundStyle(Theme.navy)
+            Spacer(minLength: 8)
+            Text(Money.decimal(payment.amountCents).currency())
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.navy)
+            if let onSettle {
+                Button("Settle", action: onSettle)
+                    .font(.system(size: 14, weight: .semibold))
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("suggested.settle.\(payment.toUserId)")
+            }
+        }
+    }
+
+    private var involvesYou: Bool { payment.fromUserId == userId || payment.toUserId == userId }
+
+    private var sentence: String {
+        if payment.fromUserId == userId { return "You pay \(payment.toName)" }
+        if payment.toUserId == userId { return "\(payment.fromName) pays you" }
+        return "\(payment.fromName) pays \(payment.toName)"
     }
 }
 
@@ -544,6 +614,9 @@ private struct SettleUpSheet: View {
     let groupId: Int64
     let senderId: Int64
     let balances: [APIBalance]
+    /// The group's suggested payments; the ones you make decide the defaults.
+    var suggestions: [APISuggestedSettlement] = []
+    var initialRecipientId: Int64? = nil
     let onRecorded: () async -> Void
 
     @State private var recipientId: Int64?
@@ -574,9 +647,20 @@ private struct SettleUpSheet: View {
         .onChange(of: recipientId) { prefill() }
     }
 
-    /// Suggests the most that clears both your debt and what this person is owed.
+    private var myPayments: [APISuggestedSettlement] {
+        suggestions.filter { $0.fromUserId == senderId }
+    }
+
+    /// Defaults to a payment from the group's plan (story #20). For someone outside the plan it
+    /// suggests the most that clears both your debt and what this person is owed.
     private func prefill() {
-        if recipientId == nil { recipientId = recipients.first?.userId }
+        if recipientId == nil {
+            recipientId = initialRecipientId ?? myPayments.first?.toUserId ?? recipients.first?.userId
+        }
+        if let planned = myPayments.first(where: { $0.toUserId == recipientId }) {
+            amount = Money.text(planned.amountCents)
+            return
+        }
         let myNet = balances.first { $0.userId == senderId }?.netCents ?? 0
         let theirNet = balances.first { $0.userId == recipientId }?.netCents ?? 0
         let suggestion = min(-myNet, theirNet)

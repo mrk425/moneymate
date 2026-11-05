@@ -166,15 +166,7 @@ final class BackendIntegrationUITests: XCTestCase {
         logIn(app, email: ownerEmail, password: password)
         try waitForSignedIn(app)
         openGroups(app)
-        let groupRow = app.staticTexts[groupName]
-        XCTAssertTrue(groupRow.waitForExistence(timeout: 15))
-        // A tap that lands while the list is still appearing can be dropped, so retry it.
-        let memberCount = app.staticTexts["2 members"]
-        for _ in 0..<3 where !memberCount.exists {
-            if groupRow.exists { groupRow.tap() }
-            _ = memberCount.waitForExistence(timeout: 5)
-        }
-        XCTAssertTrue(memberCount.exists, "Group screen did not open")
+        openGroup(app, named: groupName, memberCount: 2)
 
         // The friend pays $30 for both of them: the owner now owes $15.
         try await friendPays(cents: 3000, title: "Groceries", sharedWith: owner.id, friend: friend, groupId: groupId,
@@ -186,6 +178,62 @@ final class BackendIntegrationUITests: XCTestCase {
         try await friendPays(cents: 1000, title: "Taxi", sharedWith: owner.id, friend: friend, groupId: groupId,
                              ownerShare: 1000)
         XCTAssertTrue(app.staticTexts["You owe $25.00"].waitForExistence(timeout: 2), "Balance did not update within 2s")
+    }
+
+    /// Story #20: Alice pays $20 for Bob, Bob pays $20 for Carol. Settling pair by pair would take
+    /// two payments; the plan needs one, Carol pays Alice. Carol settles it from the suggestion.
+    @MainActor
+    func testSuggestedPaymentSettlesTheGroupInOnePayment() async throws {
+        let suffix = String(Int(Date().timeIntervalSince1970))
+        let password = "correct horse battery"
+        let carolEmail = "carol\(suffix)@example.com"
+        let groupName = "Plan \(suffix)"
+
+        let alice = try await apiRegister(name: "Alice \(suffix)", email: "alice\(suffix)@example.com",
+                                          password: password)
+        let bob = try await apiRegister(name: "Bob \(suffix)", email: "bob\(suffix)@example.com", password: password)
+        let carol = try await apiRegister(name: "Carol \(suffix)", email: carolEmail, password: password)
+        let group = try await api("POST", "/groups", ["name": groupName], token: alice.token)
+        let groupId = try XCTUnwrap(group["id"] as? Int)
+        for email in ["bob\(suffix)@example.com", carolEmail] {
+            _ = try await api("POST", "/groups/\(groupId)/members", ["email": email], token: alice.token)
+        }
+        _ = try await api("POST", "/groups/\(groupId)/expenses",
+                          ["title": "Tickets", "amount_cents": 2000, "paid_by_user_id": alice.id,
+                           "splits": [["user_id": bob.id, "share_amount_cents": 2000]]], token: alice.token)
+        _ = try await api("POST", "/groups/\(groupId)/expenses",
+                          ["title": "Snacks", "amount_cents": 2000, "paid_by_user_id": bob.id,
+                           "splits": [["user_id": carol.id, "share_amount_cents": 2000]]], token: bob.token)
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestsDisablePasswordAutoFill"]
+        app.launch()
+        signOutIfNeeded(app)
+        logIn(app, email: carolEmail, password: password)
+        try waitForSignedIn(app)
+        openGroups(app)
+        openGroup(app, named: groupName, memberCount: 3)
+
+        // One payment instead of two, and Bob (already even) isn't asked to pay anyone.
+        let suggestion = app.staticTexts["You pay Alice \(suffix)"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 10))
+        scrollUntilHittable(app.buttons["suggested.settle.\(alice.id)"], in: app)
+        XCTAssertTrue(app.staticTexts["1 payment settles everyone up."].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Bob \(suffix) pays"))
+            .firstMatch.exists)
+
+        // Settle opens the form already filled in from the plan.
+        let settle = app.buttons["suggested.settle.\(alice.id)"]
+        XCTAssertTrue(settle.exists)
+        settle.tap()
+        let amount = app.textFields["Amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertEqual(amount.value as? String, "20.00")
+        app.buttons["Record"].tap()
+
+        let settledUp = app.staticTexts["Everyone is settled up."]
+        XCTAssertTrue(settledUp.waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Settled up")).count, 3)
     }
 
     // MARK: - Backend helpers (the "other member" in the live-update test)
@@ -276,6 +324,20 @@ final class BackendIntegrationUITests: XCTestCase {
             _ = header.waitForExistence(timeout: 2)
         }
         XCTAssertTrue(header.waitForExistence(timeout: 5))
+    }
+
+    /// From the Groups list, opens a group and waits for its screen.
+    @MainActor
+    private func openGroup(_ app: XCUIApplication, named groupName: String, memberCount: Int) {
+        let groupRow = app.staticTexts[groupName]
+        XCTAssertTrue(groupRow.waitForExistence(timeout: 15))
+        // A tap that lands while the list is still appearing can be dropped, so retry it.
+        let members = app.staticTexts["\(memberCount) members"]
+        for _ in 0..<3 where !members.exists {
+            if groupRow.exists { groupRow.tap() }
+            _ = members.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(members.exists, "Group screen did not open")
     }
 
     @MainActor

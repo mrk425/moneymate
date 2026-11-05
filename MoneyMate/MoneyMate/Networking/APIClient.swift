@@ -145,6 +145,10 @@ struct APIClient {
         try await send("GET", "/api/v1/groups/\(groupId)/balances", token: token)
     }
 
+    func suggestedSettlements(token: String, groupId: Int64) async throws -> APISuggestedSettlements {
+        try await send("GET", "/api/v1/groups/\(groupId)/balances/suggested-settlements", token: token)
+    }
+
     func createSettlement(token: String, groupId: Int64, settlement: SettlementCreateRequest) async throws -> APISettlement {
         try await send("POST", "/api/v1/groups/\(groupId)/settlements", body: settlement, token: token)
     }
