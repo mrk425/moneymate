@@ -1,7 +1,32 @@
-# Shared Expenses API — Balances and Settlements
+# Shared Expenses API
 
-All routes require `Authorization: Bearer <token>`. Money is always integer cents.
-Errors use the standard envelope `{ "error": { "code": "...", "message": "..." } }`.
+All group routes require `Authorization: Bearer <token>` and are protected by
+`moneymate::AuthFilter`. Money is always integer cents. Every error uses the standard envelope:
+
+```json
+{ "error": { "code": "not_group_member", "message": "Group membership required" } }
+```
+
+| Method | Route | Who may call it | Success |
+|---|---|---|---:|
+| GET | `/api/v1/groups` | Any signed-in user (own groups only) | 200 |
+| POST | `/api/v1/groups` | Any signed-in user | 201 |
+| GET | `/api/v1/groups/{group_id}` | Group member | 200 |
+| POST | `/api/v1/groups/{group_id}/members` | Group owner | 201 |
+| GET | `/api/v1/groups/{group_id}/expenses` | Group member | 200 |
+| POST | `/api/v1/groups/{group_id}/expenses` | Group member who is the payer | 201 |
+| PUT | `/api/v1/groups/{group_id}/expenses/{expense_id}` | Group member who paid the expense | 200 |
+| GET | `/api/v1/groups/{group_id}/balances` | Group member | 200 |
+| POST | `/api/v1/groups/{group_id}/settlements` | Group member who is the sender | 201 |
+| POST | `/api/v1/groups/{group_id}/expenses/{expense_id}/receipt` | Group member | 201 |
+| GET | `/api/v1/groups/{group_id}/expenses/{expense_id}/receipt` | Group member | 200 |
+
+Every route above returns `401 missing_token` without a token and `401 invalid_token` with a
+bad one. The group-scoped routes return `403 not_group_member` (or `not_group_owner` for adding
+members) to non-members. `tests/shared_expenses_integration.py` checks all of this, including
+after a server restart.
+
+# Balances and Settlements
 
 ## GET /api/v1/groups/{group_id}/balances
 
@@ -91,7 +116,7 @@ All three fields are required. Any other field is rejected.
 | 422 | `to_user_not_group_member` | Recipient is not in the group |
 | 422 | `sender_mismatch` | Requester is not `from_user_id` |
 
-# Shared Expenses API — Editing Expenses
+# Editing Expenses
 
 ## PUT /api/v1/groups/{group_id}/expenses/{expense_id}
 
@@ -114,7 +139,7 @@ do not change. Balances are calculated from expenses, so they reflect the edit r
 | 422 | `payer_mismatch` | `paid_by_user_id` is not the requester |
 | 422 | `participant_not_group_member` | A split participant is no longer in the group |
 
-# Shared Expenses API — Receipts
+# Receipts
 
 Any member of the group can upload or download the receipt for an expense in that group.
 Each expense has at most one receipt, and uploading again replaces it.
@@ -182,3 +207,50 @@ Cache-Control: private, no-store
 | 404 | `group_not_found` | Group does not exist |
 | 404 | `expense_not_found` | Expense does not exist **in this group** |
 | 404 | `receipt_not_found` | The expense has no receipt |
+
+# Example: full flow with curl
+
+Run these in a bash shell (Git Bash, macOS, or Linux) against a running server.
+`jq` is used to pull IDs and tokens out of the JSON responses.
+
+```bash
+BASE=http://localhost:8080/api/v1
+
+# Register two users and keep their tokens and IDs.
+OWNER=$(curl -s -X POST $BASE/auth/register -H 'Content-Type: application/json' \
+  -d '{"name":"Owner","email":"owner@example.com","username":"owner","password":"strong test password"}')
+ALICE=$(curl -s -X POST $BASE/auth/register -H 'Content-Type: application/json' \
+  -d '{"name":"Alice","email":"alice@example.com","username":"alice","password":"strong test password"}')
+OWNER_TOKEN=$(echo "$OWNER" | jq -r .token);  OWNER_ID=$(echo "$OWNER" | jq -r .user.id)
+ALICE_TOKEN=$(echo "$ALICE" | jq -r .token);  ALICE_ID=$(echo "$ALICE" | jq -r .user.id)
+
+# Create a group and add Alice.
+GROUP_ID=$(curl -s -X POST $BASE/groups -H "Authorization: Bearer $OWNER_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"name":"Cabin Trip"}' | jq -r .id)
+curl -s -X POST $BASE/groups/$GROUP_ID/members -H "Authorization: Bearer $OWNER_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"username":"alice"}'
+
+# Owner pays 100 cents, split 50/50.
+EXPENSE_ID=$(curl -s -X POST $BASE/groups/$GROUP_ID/expenses \
+  -H "Authorization: Bearer $OWNER_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"title\":\"Dinner\",\"amount_cents\":100,\"paid_by_user_id\":$OWNER_ID,
+       \"splits\":[{\"user_id\":$OWNER_ID,\"share_amount_cents\":50},
+                   {\"user_id\":$ALICE_ID,\"share_amount_cents\":50}]}" | jq -r .id)
+
+# Balances: owner +50, Alice -50.
+curl -s $BASE/groups/$GROUP_ID/balances -H "Authorization: Bearer $ALICE_TOKEN"
+
+# Alice pays the owner back; both balances return to 0.
+curl -s -X POST $BASE/groups/$GROUP_ID/settlements \
+  -H "Authorization: Bearer $ALICE_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"from_user_id\":$ALICE_ID,\"to_user_id\":$OWNER_ID,\"amount_cents\":50}"
+
+# Upload a receipt, then download it.
+curl -s -X POST $BASE/groups/$GROUP_ID/expenses/$EXPENSE_ID/receipt \
+  -H "Authorization: Bearer $ALICE_TOKEN" -F "file=@receipt.png;type=image/png"
+curl -s -o downloaded.png $BASE/groups/$GROUP_ID/expenses/$EXPENSE_ID/receipt \
+  -H "Authorization: Bearer $OWNER_TOKEN"
+
+# Without a token, every group route returns 401 with the error envelope.
+curl -s $BASE/groups/$GROUP_ID/balances
+```
