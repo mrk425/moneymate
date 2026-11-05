@@ -49,9 +49,10 @@ struct ExpenseCreateInput {
 
 struct PersonalExpenseInput {
     std::string title;
-    std::string category;  // one of personalExpenseCategories()
+    std::string category;  // one of personalExpenseCategories() or personalIncomeCategories()
     std::int64_t amount_cents;
     std::string date;      // YYYY-MM-DD
+    std::string type = "expense";  // "expense" or "income"
 };
 
 struct SettlementCreateInput {
@@ -70,6 +71,7 @@ SettlementCreateInput validateSettlementCreate(const Json::Value& json);
 PersonalExpenseInput validatePersonalExpense(const Json::Value& json);
 // Matches the iOS app's spending categories (TransactionCategory without income).
 const std::vector<std::string>& personalExpenseCategories();
+const std::vector<std::string>& personalIncomeCategories();
 std::string validateEmail(const std::string& email);
 std::string validateName(const std::string& name);
 std::string validateUsername(const std::string& username, bool allow_generated = false);

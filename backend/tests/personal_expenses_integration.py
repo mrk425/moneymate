@@ -121,7 +121,8 @@ def run(server):
             # Add.
             status, lunch = request(base, "POST", ROUTE, lunch_body, alice)
             assert status == 201, (status, lunch)
-            assert set(lunch) == {"id", "title", "category", "amount_cents", "date", "created_at"}, lunch
+            assert set(lunch) == {"id", "type", "title", "category", "amount_cents", "date", "created_at"}, lunch
+            assert lunch["type"] == "expense", lunch
             assert (lunch["title"], lunch["category"], lunch["amount_cents"], lunch["date"]) == \
                 ("Lunch", "dining", 1200, "2026-11-05"), lunch
             status, rent = request(base, "POST", ROUTE, expense("Rent", "housing", 90000, "2026-11-01"), alice)
@@ -161,6 +162,19 @@ def run(server):
             assert status == 204 and body is None, (status, body)
             expect_error(request(base, "DELETE", f"{ROUTE}/{rent['id']}", token=alice),
                          404, "expense_not_found")
+
+            # Income uses the same routes with "type": "income" and its own categories.
+            carol = register(base, "Carol", "carol@example.com", "carol")["token"]
+            pay_body = dict(expense("Part-time job", "income", 50000, "2026-11-01"), type="income")
+            expect_error(request(base, "POST", ROUTE, dict(pay_body, type="gift"), carol), 400, "invalid_type")
+            expect_error(request(base, "POST", ROUTE, dict(pay_body, category="dining"), carol),
+                         400, "invalid_category")
+            expect_error(request(base, "POST", ROUTE, dict(pay_body, type="expense"), carol),
+                         400, "invalid_category")
+            status, pay = request(base, "POST", ROUTE, pay_body, carol)
+            assert status == 201 and pay["type"] == "income" and pay["category"] == "income", (status, pay)
+            status, carol_listed = request(base, "GET", ROUTE, token=carol)
+            assert status == 200 and carol_listed["items"] == [pay], carol_listed
         finally:
             stop(process)
 

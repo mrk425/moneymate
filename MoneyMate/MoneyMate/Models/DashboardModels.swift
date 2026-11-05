@@ -15,6 +15,7 @@ import SwiftUI
 struct DashboardSummary {
     let monthTitle: String
     let spent: Decimal
+    let income: Decimal
     let budget: Decimal?
     /// Nil when there is no budget. Negative when over budget.
     let remaining: Decimal?
@@ -32,6 +33,7 @@ extension DashboardSummary {
     init(_ api: APIDashboard) {
         monthTitle = Self.monthTitle(api.month)
         spent = Money.decimal(api.totalSpentCents)
+        income = Money.decimal(api.totalIncomeCents)
         budget = api.budgetCents.map(Money.decimal)
         remaining = api.remainingBudgetCents.map(Money.decimal)
         groupBalances = api.groups.map {
@@ -121,6 +123,7 @@ extension SampleData {
     static let dashboardSummary = DashboardSummary(
         monthTitle: budgetOverview.monthTitle,
         spent: budgetOverview.spent,
+        income: transactionsSummary.totalIncome,
         budget: budgetOverview.limit,
         remaining: budgetOverview.remaining,
         groupBalances: groupBalances

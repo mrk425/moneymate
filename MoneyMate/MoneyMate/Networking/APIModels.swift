@@ -151,9 +151,13 @@ struct APIPersonalExpense: Decodable, Identifiable, Equatable {
     /// Calendar day as "YYYY-MM-DD".
     let date: String
     let createdAt: String
+    /// "expense" or "income".
+    var type: String = EntryType.expense.rawValue
+
+    var isIncome: Bool { type == EntryType.income.rawValue }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, category, date
+        case id, title, category, date, type
         case amountCents = "amount_cents"
         case createdAt = "created_at"
     }
@@ -165,9 +169,10 @@ struct PersonalExpenseRequest: Encodable, Equatable {
     let category: String
     let amountCents: Int64
     let date: String
+    var type: String = EntryType.expense.rawValue
 
     enum CodingKeys: String, CodingKey {
-        case title, category, date
+        case title, category, date, type
         case amountCents = "amount_cents"
     }
 }
@@ -332,6 +337,7 @@ struct APIDashboard: Decodable, Equatable {
     let totalSpentCents: Int64
     let personalSpentCents: Int64
     let groupShareCents: Int64
+    let totalIncomeCents: Int64
     /// Nil when the user hasn't set a budget.
     let budgetCents: Int64?
     /// Nil when there is no budget. Negative when over budget.
@@ -343,6 +349,7 @@ struct APIDashboard: Decodable, Equatable {
         case totalSpentCents = "total_spent_cents"
         case personalSpentCents = "personal_spent_cents"
         case groupShareCents = "group_share_cents"
+        case totalIncomeCents = "total_income_cents"
         case budgetCents = "budget_cents"
         case remainingBudgetCents = "remaining_budget_cents"
     }

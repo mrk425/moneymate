@@ -271,14 +271,14 @@ struct PersonalExpenseTests {
     }()
 
     private func expense(_ id: Int64, _ title: String, _ category: String, _ cents: Int64,
-                         _ date: String) -> APIPersonalExpense {
+                         _ date: String, type: EntryType = .expense) -> APIPersonalExpense {
         APIPersonalExpense(id: id, title: title, category: category, amountCents: cents,
-                           date: date, createdAt: "2026-11-05T12:00:00Z")
+                           date: date, createdAt: "2026-11-05T12:00:00Z", type: type.rawValue)
     }
 
     @Test func decodesTheDocumentedListPage() throws {
         let body = Data("""
-        {"items":[{"id":4,"title":"Lunch","category":"dining","amount_cents":1200,
+        {"items":[{"id":4,"type":"expense","title":"Lunch","category":"dining","amount_cents":1200,
                    "date":"2026-11-05","created_at":"2026-11-05T17:02:11Z"}],"page":1,"page_size":100}
         """.utf8)
         let page = try APIClient.decode(APIPage<APIPersonalExpense>.self, status: 200, data: body)
@@ -290,7 +290,8 @@ struct PersonalExpenseTests {
         let data = try JSONEncoder().encode(PersonalExpenseRequest(
             title: "Lunch", category: "dining", amountCents: 1200, date: "2026-11-05"))
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(Set(object.keys) == ["title", "category", "amount_cents", "date"])
+        #expect(Set(object.keys) == ["title", "category", "amount_cents", "date", "type"])
+        #expect(object["type"] as? String == "expense")
     }
 
     @Test func calendarDaysRoundTripWithoutShifting() throws {
@@ -341,11 +342,27 @@ struct PersonalExpenseTests {
         #expect(PersonalExpenseLedger.visible(expenses, filter: .expenses, search: "HOUSING").map(\.id) == [2])
         #expect(PersonalExpenseLedger.visible(expenses, filter: .income, search: "").isEmpty)
     }
+
+    @Test func incomeIsPositiveAndFiltersSeparately() throws {
+        let now = try #require(CalendarDay.date(from: "2026-11-15", calendar: calendar))
+        let entries = [expense(1, "Lunch", "dining", 1_200, "2026-11-05"),
+                       expense(2, "Part-time job", "income", 50_000, "2026-11-01", type: .income)]
+        let summary = PersonalExpenseLedger.summary(entries, now: now, calendar: calendar)
+        #expect(summary.totalIncome == 500)
+        #expect(summary.totalExpenses == 12)
+        #expect(summary.netBalance == 488)
+        #expect(PersonalExpenseLedger.visible(entries, filter: .income, search: "").map(\.id) == [2])
+        #expect(PersonalExpenseLedger.visible(entries, filter: .expenses, search: "").map(\.id) == [1])
+        let rows = PersonalExpenseLedger.sections(entries, calendar: calendar)[0].transactions
+        #expect(rows.first { $0.expenseId == 2 }?.amount == 500)
+        #expect(rows.first { $0.expenseId == 1 }?.amount == -12)
+        #expect(EntryType.income.categories == [.income, .other])
+    }
 }
 
 private extension APIPersonalExpense {
     func withCreatedAt(_ value: String) -> APIPersonalExpense {
         APIPersonalExpense(id: id, title: title, category: category, amountCents: amountCents,
-                           date: date, createdAt: value)
+                           date: date, createdAt: value, type: type)
     }
 }

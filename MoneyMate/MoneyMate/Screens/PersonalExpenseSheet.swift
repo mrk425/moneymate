@@ -2,7 +2,8 @@
 //  PersonalExpenseSheet.swift
 //  MoneyMate
 //
-//  Form for adding or editing one of the user's own expenses. Editing also offers Delete.
+//  Form for adding or editing one of the user's own income or expense entries.
+//  Editing also offers Delete.
 //
 
 import SwiftUI
@@ -16,6 +17,7 @@ struct PersonalExpenseSheet: View {
     let onSaved: () async -> Void
 
     @State private var didPrefill = false
+    @State private var type: EntryType = .expense
     @State private var title = ""
     @State private var category: TransactionCategory = .other
     @State private var amount = ""
@@ -25,21 +27,25 @@ struct PersonalExpenseSheet: View {
     @State private var isConfirmingDelete = false
 
     var body: some View {
-        FormSheet(title: existing == nil ? "Add Expense" : "Edit Expense",
+        FormSheet(title: existing == nil ? "Add Entry" : "Edit Entry",
                   isSaving: isSaving, errorMessage: errorMessage) {
             Section {
+                Picker("Type", selection: $type) {
+                    ForEach(EntryType.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
                 TextField("Title", text: $title)
                 TextField("Amount", text: $amount)
                     .keyboardType(.decimalPad)
                 Picker("Category", selection: $category) {
-                    ForEach(TransactionCategory.spending) { Text($0.title).tag($0) }
+                    ForEach(type.categories) { Text($0.title).tag($0) }
                 }
                 DatePicker("Date", selection: $date, displayedComponents: .date)
             }
 
             if existing != nil {
                 Section {
-                    Button("Delete Expense", role: .destructive) { isConfirmingDelete = true }
+                    Button("Delete Entry", role: .destructive) { isConfirmingDelete = true }
                         .disabled(isSaving)
                 }
             }
@@ -47,7 +53,10 @@ struct PersonalExpenseSheet: View {
             await save()
         }
         .onAppear(perform: prefill)
-        .confirmationDialog("Delete this expense?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+        .onChange(of: type) { _, newType in
+            if !newType.categories.contains(category) { category = newType == .income ? .income : .other }
+        }
+        .confirmationDialog("Delete this entry?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await delete() } }
         } message: {
             Text("This can't be undone.")
@@ -57,6 +66,7 @@ struct PersonalExpenseSheet: View {
     private func prefill() {
         guard let existing, !didPrefill else { return }
         didPrefill = true
+        type = EntryType(rawValue: existing.type) ?? .expense
         title = existing.title
         category = TransactionCategory(serverName: existing.category)
         amount = Money.text(existing.amountCents)
@@ -75,7 +85,8 @@ struct PersonalExpenseSheet: View {
             return
         }
         let request = PersonalExpenseRequest(title: trimmedTitle, category: category.rawValue,
-                                             amountCents: amountCents, date: CalendarDay.text(from: date))
+                                             amountCents: amountCents, date: CalendarDay.text(from: date),
+                                             type: type.rawValue)
         await run {
             if let existing {
                 try await session.updatePersonalExpense(id: existing.id, request)

@@ -108,11 +108,31 @@ int main(int argc, char **argv)
         expectError([&] { moneymate::validatePersonalExpense(extra); },
                     drogon::k400BadRequest, "unknown_field");
 
+        // Income: type defaults to expense, and income has its own categories.
+        require(input.type == "expense", "type should default to expense");
+        auto pay = validBody();
+        pay["type"] = "income";
+        pay["title"] = "Part-time job";
+        pay["category"] = " Income ";
+        const auto income_input = moneymate::validatePersonalExpense(pay);
+        require(income_input.type == "income" && income_input.category == "income", "income was not accepted");
+        pay["category"] = "other";
+        moneymate::validatePersonalExpense(pay);
+        pay["category"] = "dining";
+        expectError([&] { moneymate::validatePersonalExpense(pay); }, drogon::k400BadRequest, "invalid_category");
+        for (const Json::Value type : {Json::Value("gift"), Json::Value("Income"), Json::Value(1), Json::Value()})
+        {
+            auto body = validBody();
+            body["type"] = type;
+            expectError([&] { moneymate::validatePersonalExpense(body); }, drogon::k400BadRequest, "invalid_type");
+        }
+
         // Create and list: newest date first, and each user only sees their own.
         moneymate::PersonalExpenseService service;
         const auto lunch = service.create(1, input);
         require(lunch["title"].asString() == "Lunch" && lunch["category"].asString() == "dining" &&
-                    lunch["amount_cents"].asInt64() == 1200 && lunch["date"].asString() == "2026-11-05",
+                    lunch["amount_cents"].asInt64() == 1200 && lunch["date"].asString() == "2026-11-05" &&
+                    lunch["type"].asString() == "expense",
                 "created expense has wrong fields");
         auto older = input;
         older.title = "Bus pass";
@@ -156,6 +176,16 @@ int main(int argc, char **argv)
         require(after_delete["items"].size() == 1 && after_delete["items"][0]["title"].asString() == "Bus pass",
                 "deleted expense is still listed");
         require(service.list(2, 1, 50)["items"].size() == 1, "delete touched another user's expenses");
+
+        // Income is stored and listed like an expense, and an edit can change the type.
+        const auto salary = service.create(1, income_input);
+        require(salary["type"].asString() == "income" && salary["category"].asString() == "income",
+                "created income has wrong fields");
+        auto as_expense = income_input;
+        as_expense.type = "expense";
+        as_expense.category = "other";
+        require(service.update(1, salary["id"].asInt64(), as_expense)["type"].asString() == "expense",
+                "edit did not change the type");
 
         // The migrated table no longer requires a budget, and the database still enforces its rules.
         const auto budget_column = database.client()->execSqlSync(

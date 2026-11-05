@@ -19,7 +19,6 @@ import SwiftUI
 struct DashboardView: View {
     var userName: String? = nil
     var state: DashboardLoadState = .loaded(SampleData.dashboardSummary)
-    var totalIncome: Decimal = SampleData.transactionsSummary.totalIncome
     var spending: [CategorySpending] = SampleData.spendingByCategory
     var recentTransactions: [TransactionItem] = Array((SampleData.transactionSections.first?.transactions ?? []).prefix(4))
     var upcomingPayments: [UpcomingPayment] = SampleData.upcomingPayments
@@ -164,7 +163,7 @@ struct DashboardView: View {
         DashboardStatCard(icon: "creditcard.fill", color: Theme.purple,
                           value: summary?.spent.currency() ?? Self.placeholderValue, label: "Spent This Month")
         DashboardStatCard(icon: "banknote.fill", color: Theme.orange,
-                          value: totalIncome.currency(), label: "Total Income")
+                          value: summary?.income.currency() ?? Self.placeholderValue, label: "Income This Month")
     }
 
     @ViewBuilder
@@ -647,13 +646,13 @@ private struct CashFlowChart: View {
 }
 
 #Preview("No budget") {
-    DashboardView(state: .loaded(DashboardSummary(monthTitle: "November 2026", spent: 145, budget: nil,
+    DashboardView(state: .loaded(DashboardSummary(monthTitle: "November 2026", spent: 145, income: 900, budget: nil,
                                                   remaining: nil, groupBalances: [])))
         .background(Theme.background)
 }
 
 #Preview("Over budget") {
-    DashboardView(state: .loaded(DashboardSummary(monthTitle: "November 2026", spent: 845, budget: 750,
+    DashboardView(state: .loaded(DashboardSummary(monthTitle: "November 2026", spent: 845, income: 900, budget: 750,
                                                   remaining: -95, groupBalances: SampleData.groupBalances)))
         .background(Theme.background)
 }
