@@ -21,9 +21,28 @@ struct GroupMemberRecord {
     std::string email;
 };
 
+enum class LeaveOutcome {
+    Left,
+    NotMember,
+    LastMember,
+    BalanceNotSettled,
+};
+
+struct LeaveResult {
+    LeaveOutcome outcome;
+    // Set only when the owner left: the member who now owns the group.
+    std::optional<std::int64_t> new_owner_user_id;
+};
+
 class GroupRepository {
   public:
     GroupRecord create(const std::string& name, std::int64_t creator_user_id) const;
+    // Empty when the group does not exist.
+    std::optional<GroupRecord> rename(std::int64_t group_id, const std::string& name) const;
+    // In one transaction: refuses if the user is the last member or their balance in the group is
+    // not zero; otherwise removes them, and if they owned the group, hands ownership to the
+    // remaining member who joined earliest.
+    LeaveResult leave(std::int64_t group_id, std::int64_t user_id) const;
     std::vector<GroupRecord> listForUser(std::int64_t user_id,
                                          std::int64_t page,
                                          std::int64_t page_size) const;

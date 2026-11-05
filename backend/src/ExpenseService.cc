@@ -95,6 +95,13 @@ namespace moneymate
             throw DomainError(drogon::k403Forbidden, "not_expense_payer",
                               "Only the person who paid can edit this expense");
         }
+        // A member may only leave with a zero balance. Changing an old split that includes them
+        // would give them a balance again, which nobody in the group could see or settle.
+        if (ExpenseRepository().hasFormerMember(group_id, expense_id))
+        {
+            throw DomainError(drogon::k409Conflict, "expense_has_former_member",
+                              "This expense includes someone who has left the group, so it can no longer be edited");
+        }
         requireValidParticipants(requester_user_id, group_id, input);
         auto updated = ExpenseRepository().update(group_id, expense_id, input);
         // Empty only if the expense vanished or changed payer between the check and the write.

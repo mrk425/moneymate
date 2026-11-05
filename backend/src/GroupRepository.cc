@@ -5,6 +5,7 @@ creator membership, paginated group queries, member lookup, and member insertion
 
 #include "moneymate/GroupRepository.h"
 
+#include "moneymate/BalanceService.h"
 #include "moneymate/Database.h"
 
 #include <drogon/orm/Result.h>
@@ -110,6 +111,77 @@ namespace moneymate
     {
         Database::instance().client()->execSqlSync(
             "INSERT INTO group_members(group_id, user_id) VALUES (?, ?)", group_id, user_id);
+    }
+
+    std::optional<GroupRecord> GroupRepository::rename(std::int64_t group_id, const std::string &name) const
+    {
+        const auto rows = Database::instance().client()->execSqlSync(
+            "UPDATE groups SET name = ? WHERE id = ? RETURNING id, name, created_by, created_at",
+            name, group_id);
+        if (rows.empty())
+            return std::nullopt;
+        return groupFromRow(rows[0]);
+    }
+
+    LeaveResult GroupRepository::leave(std::int64_t group_id, std::int64_t user_id) const
+    {
+        auto transaction = Database::instance().transaction();
+        try
+        {
+            // rowid follows insertion order, so this lists members from earliest to latest joined.
+            const auto members = transaction->execSqlSync(
+                "SELECT user_id FROM group_members WHERE group_id = ? ORDER BY rowid", group_id);
+            std::optional<std::int64_t> next_owner;
+            bool is_member = false;
+            for (const auto &row : members)
+            {
+                const auto member_id = row["user_id"].as<std::int64_t>();
+                if (member_id == user_id)
+                    is_member = true;
+                else if (!next_owner)
+                    next_owner = member_id;
+            }
+            if (!is_member)
+                return {LeaveOutcome::NotMember, std::nullopt};
+            if (!next_owner)
+                return {LeaveOutcome::LastMember, std::nullopt};
+
+            // Same sums as the balances route. Balances only count current members, so leaving
+            // with a non-zero balance would make the group's balances stop summing to zero.
+            const auto sums = transaction->execSqlSync(
+                "SELECT "
+                "COALESCE((SELECT SUM(amount_cents) FROM expenses "
+                "  WHERE group_id = ? AND paid_by = ?), 0) AS paid_cents, "
+                "COALESCE((SELECT SUM(s.share_amount_cents) FROM expense_splits s "
+                "  JOIN expenses e ON e.id = s.expense_id "
+                "  WHERE e.group_id = ? AND s.user_id = ?), 0) AS share_cents, "
+                "COALESCE((SELECT SUM(amount_cents) FROM settlements "
+                "  WHERE group_id = ? AND to_user = ?), 0) AS received_cents, "
+                "COALESCE((SELECT SUM(amount_cents) FROM settlements "
+                "  WHERE group_id = ? AND from_user = ?), 0) AS sent_cents",
+                group_id, user_id, group_id, user_id, group_id, user_id, group_id, user_id);
+            const MemberLedgerTotals totals{user_id, "", "",
+                                            sums[0]["paid_cents"].as<std::int64_t>(),
+                                            sums[0]["share_cents"].as<std::int64_t>(),
+                                            sums[0]["received_cents"].as<std::int64_t>(),
+                                            sums[0]["sent_cents"].as<std::int64_t>()};
+            if (netBalanceCents(totals) != 0)
+                return {LeaveOutcome::BalanceNotSettled, std::nullopt};
+
+            transaction->execSqlSync(
+                "DELETE FROM group_members WHERE group_id = ? AND user_id = ?", group_id, user_id);
+            const auto handed_over = transaction->execSqlSync(
+                "UPDATE groups SET created_by = ? WHERE id = ? AND created_by = ? RETURNING id",
+                *next_owner, group_id, user_id);
+            if (handed_over.empty())
+                return {LeaveOutcome::Left, std::nullopt};
+            return {LeaveOutcome::Left, next_owner};
+        }
+        catch (...)
+        {
+            transaction->rollback();
+            throw;
+        }
     }
 
 } // namespace moneymate
