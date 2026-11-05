@@ -10,6 +10,8 @@ the expense and all splits in one transaction, and builds the JSON response.
 #include "moneymate/GroupAuthorizationService.h"
 #include "moneymate/GroupRepository.h"
 
+#include <trantor/utils/Logger.h>
+
 #include <unordered_set>
 
 namespace moneymate
@@ -78,7 +80,13 @@ namespace moneymate
     {
         GroupAuthorizationService().requireMember(group_id, requester_user_id);
         requireValidParticipants(requester_user_id, group_id, input);
-        return expenseJson(ExpenseRepository().create(group_id, input));
+        const auto created = ExpenseRepository().create(group_id, input);
+        LOG_INFO << "expense.created user_id=" << requester_user_id
+                 << " group_id=" << group_id
+                 << " expense_id=" << created.id
+                 << " amount_cents=" << created.amount_cents
+                 << " splits=" << created.splits.size();
+        return expenseJson(created);
     }
 
     Json::Value ExpenseService::update(std::int64_t requester_user_id,
@@ -100,6 +108,10 @@ namespace moneymate
         // Empty only if the expense vanished or changed payer between the check and the write.
         if (!updated)
             throw expenseNotFound();
+        LOG_INFO << "expense.updated user_id=" << requester_user_id
+                 << " group_id=" << group_id
+                 << " expense_id=" << expense_id
+                 << " amount_cents=" << updated->amount_cents;
         return expenseJson(*updated);
     }
 

@@ -10,6 +10,8 @@ and both users must belong to the group. Settlements never modify expense or spl
 #include "moneymate/GroupRepository.h"
 #include "moneymate/SettlementRepository.h"
 
+#include <trantor/utils/Logger.h>
+
 namespace moneymate
 {
     namespace
@@ -49,7 +51,13 @@ namespace moneymate
             throw DomainError(drogon::k422UnprocessableEntity, "sender_mismatch",
                               "The requester must be the settlement sender");
         }
-        return settlementJson(SettlementRepository().create(group_id, input));
+        const auto created = SettlementRepository().create(group_id, input);
+        LOG_INFO << "settlement.recorded user_id=" << requester_user_id
+                 << " group_id=" << group_id
+                 << " settlement_id=" << created.id
+                 << " to_user_id=" << input.to_user_id
+                 << " amount_cents=" << created.amount_cents;
+        return settlementJson(created);
     }
 
 } // namespace moneymate

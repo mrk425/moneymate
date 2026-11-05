@@ -8,6 +8,8 @@ expense is reported as not found, so its existence is never revealed.
 #include "moneymate/Errors.h"
 #include "moneymate/PersonalExpenseRepository.h"
 
+#include <trantor/utils/Logger.h>
+
 namespace moneymate
 {
     namespace
@@ -34,7 +36,13 @@ namespace moneymate
     Json::Value PersonalExpenseService::create(std::int64_t requester_user_id,
                                                const PersonalExpenseInput &input) const
     {
-        return expenseJson(PersonalExpenseRepository().create(requester_user_id, input));
+        const auto created = PersonalExpenseRepository().create(requester_user_id, input);
+        LOG_INFO << "personal_expense.created user_id=" << requester_user_id
+                 << " expense_id=" << created.id
+                 << " type=" << created.type
+                 << " category=" << created.category
+                 << " amount_cents=" << created.amount_cents;
+        return expenseJson(created);
     }
 
     Json::Value PersonalExpenseService::list(std::int64_t requester_user_id,
@@ -57,6 +65,9 @@ namespace moneymate
         const auto updated = PersonalExpenseRepository().update(requester_user_id, expense_id, input);
         if (!updated)
             throw expenseNotFound();
+        LOG_INFO << "personal_expense.updated user_id=" << requester_user_id
+                 << " expense_id=" << updated->id
+                 << " amount_cents=" << updated->amount_cents;
         return expenseJson(*updated);
     }
 
@@ -64,6 +75,8 @@ namespace moneymate
     {
         if (!PersonalExpenseRepository().remove(requester_user_id, expense_id))
             throw expenseNotFound();
+        LOG_INFO << "personal_expense.deleted user_id=" << requester_user_id
+                 << " expense_id=" << expense_id;
     }
 
 } // namespace moneymate
