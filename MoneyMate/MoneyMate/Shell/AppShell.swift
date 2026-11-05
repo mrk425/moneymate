@@ -13,7 +13,7 @@ struct AppShell: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(SessionStore.self) private var session
     @State private var selection: AppSection = .dashboard
-    @State private var groupBalances: [GroupBalance] = []
+    @State private var dashboard: DashboardLoadState = .loading
 
     var body: some View {
         if horizontalSizeClass == .compact {
@@ -42,8 +42,9 @@ struct AppShell: View {
     private func page(for section: AppSection) -> some View {
         switch section {
         case .dashboard:
-            DashboardView(userName: firstName, groupBalances: groupBalances, onNavigate: { selection = $0 })
-                .task { await loadGroupBalances() }
+            DashboardView(userName: firstName, state: dashboard,
+                          onNavigate: { selection = $0 }, onRefresh: { await loadDashboard() })
+                .task { await loadDashboard() }
         case .transactions: TransactionsView()
         case .budgets: BudgetsView()
         case .groups: GroupsView()
@@ -52,12 +53,14 @@ struct AppShell: View {
         }
     }
 
-    /// The dashboard's card shows real groups; a failure just leaves the last values up.
-    private func loadGroupBalances() async {
-        guard let summaries = try? await session.groupSummaries() else { return }
-        groupBalances = summaries.map {
-            GroupBalance(name: $0.group.name, icon: "person.2.fill", color: Theme.purple,
-                         amount: Money.decimal($0.netCents))
+    /// Shows an error state on failure rather than stale numbers.
+    private func loadDashboard() async {
+        do {
+            dashboard = .loaded(DashboardSummary(try await session.dashboard()))
+        } catch let error where error.isCancellation {
+            return
+        } catch {
+            dashboard = .failed(error.localizedDescription)
         }
     }
 

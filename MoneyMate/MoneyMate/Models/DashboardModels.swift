@@ -6,11 +6,63 @@
 //
 //  Display-only models for the Dashboard, plus their placeholder data.
 //  Same idea as DisplayModels.swift: values arrive already calculated
-//  (from the C++ core later). Nothing here does any maths.
+//  (DashboardSummary from GET /api/v1/dashboard). Nothing here does any maths.
 //
 
 import Foundation
 import SwiftUI
+
+struct DashboardSummary {
+    let monthTitle: String
+    let spent: Decimal
+    let budget: Decimal?
+    /// Nil when there is no budget. Negative when over budget.
+    let remaining: Decimal?
+    let groupBalances: [GroupBalance]
+
+    var isOverBudget: Bool { (remaining ?? 0) < 0 }
+
+    var progress: Double {
+        guard let budget, budget > 0 else { return 0 }
+        return NSDecimalNumber(decimal: spent / budget).doubleValue
+    }
+}
+
+extension DashboardSummary {
+    init(_ api: APIDashboard) {
+        monthTitle = Self.monthTitle(api.month)
+        spent = Money.decimal(api.totalSpentCents)
+        budget = api.budgetCents.map(Money.decimal)
+        remaining = api.remainingBudgetCents.map(Money.decimal)
+        groupBalances = api.groups.map {
+            GroupBalance(name: $0.name, icon: "person.2.fill", color: Theme.purple, amount: Money.decimal($0.netCents))
+        }
+    }
+
+    /// "2026-11" -> "November 2026".
+    static func monthTitle(_ month: String) -> String {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(identifier: "UTC")
+        parser.dateFormat = "yyyy-MM"
+        guard let date = parser.date(from: month) else { return month }
+        let display = DateFormatter()
+        display.timeZone = parser.timeZone
+        display.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+        return display.string(from: date)
+    }
+}
+
+enum DashboardLoadState {
+    case loading
+    case loaded(DashboardSummary)
+    case failed(String)
+
+    var summary: DashboardSummary? {
+        if case .loaded(let summary) = self { return summary }
+        return nil
+    }
+}
 
 struct CategorySpending: Identifiable {
     let id = UUID()
@@ -65,6 +117,14 @@ extension SampleData {
         GroupBalance(name: "Montreal Trip", icon: "airplane", color: Theme.purple, amount: -42.50),
         GroupBalance(name: "Weekly Groceries", icon: "cart.fill", color: Theme.green, amount: 0),
     ]
+
+    static let dashboardSummary = DashboardSummary(
+        monthTitle: budgetOverview.monthTitle,
+        spent: budgetOverview.spent,
+        budget: budgetOverview.limit,
+        remaining: budgetOverview.remaining,
+        groupBalances: groupBalances
+    )
 
     static let upcomingPayments: [UpcomingPayment] = [
         UpcomingPayment(name: "Rent", icon: "house.fill", color: Theme.orange, dueDate: dueDate(month: 10, day: 1), amount: 1_500),

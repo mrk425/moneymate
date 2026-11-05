@@ -8,6 +8,7 @@
 //    POST /api/v1/auth/login      {email, password}        -> 200 AuthSession
 //    GET  /api/v1/profile         Bearer token             -> 200 APIUser
 //    PUT  /api/v1/profile         {name?, username?, preferences?} -> 200 APIUser
+//    GET  /api/v1/dashboard       ?month=YYYY-MM (optional) -> 200 APIDashboard
 //  Groups, shared expenses, balances, settlements and receipts live under
 //  /api/v1/groups; see backend/docs/shared-expenses-api.md.
 //
@@ -80,6 +81,13 @@ struct APIClient {
                        preferences: UserPreferences? = nil) async throws -> APIUser {
         try await send("PUT", "/api/v1/profile",
                        body: ProfileUpdateRequest(name: name, username: username, preferences: preferences), token: token)
+    }
+
+    // MARK: - Dashboard
+
+    func dashboard(token: String, month: String? = nil) async throws -> APIDashboard {
+        let query = month.map { "?month=\($0)" } ?? ""
+        return try await send("GET", "/api/v1/dashboard\(query)", token: token)
     }
 
     // MARK: - Groups
