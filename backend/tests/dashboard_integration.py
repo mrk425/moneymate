@@ -75,6 +75,15 @@ def run(server):
             assert summary["groups"] == [{"group_id": group["id"], "name": "Apartment", "net_cents": 4000}], summary
             assert summary["groups"][0]["net_cents"] == net_balances(base, ana_token, group["id"])[ana_id]
 
+            today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            status, body = request(base, "POST", "/api/v1/personal-expenses", {
+                "title": "Lunch", "category": "dining", "amount_cents": 1250, "date": today,
+            }, ana_token)
+            assert status == 201, (status, body)
+            summary = dashboard(base, ana_token)
+            assert summary["personal_spent_cents"] == 1250, summary
+            assert summary["total_spent_cents"] == 6250, summary
+
             other = dashboard(base, ben_token)
             assert other["total_spent_cents"] == 6000, other
             assert other["groups"][0]["net_cents"] == -4000, other

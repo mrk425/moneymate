@@ -19,7 +19,7 @@ total_spent_cents      = personal_spent_cents + group_share_cents
 remaining_budget_cents = budget_cents - total_spent_cents
 ```
 
-- `personal_spent_cents`: the student's own expenses (`user_expenses`) dated in `month`.
+- `personal_spent_cents`: the student's personal expenses (`/api/v1/personal-expenses`) dated in `month`.
 - `group_share_cents`: the student's **share** of group expenses created in `month`, not
   the full amount of expenses they paid for.
 - `budget_cents`: the sum of `planned_amount_cents` over all of the student's budget

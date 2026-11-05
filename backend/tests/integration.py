@@ -83,6 +83,11 @@ def expect_error(status, body, wanted_status, code):
     assert isinstance(body["error"]["message"], str)
 
 
+def migration_count(server):
+    """Every migration file is applied, so new migrations don't need this test updated."""
+    return len(list((Path(server).parent / "migrations").glob("*.sql")))
+
+
 def verify_legacy_username_backfill(server):
     with tempfile.TemporaryDirectory(prefix="moneymate-migration-") as raw_dir:
         directory = Path(raw_dir)
@@ -103,7 +108,7 @@ def verify_legacy_username_backfill(server):
         process.wait(timeout=5)
         with sqlite3.connect(database) as connection:
             assert connection.execute("SELECT username FROM users WHERE id = 7").fetchone()[0] == "user_7"
-            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 2
+            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == migration_count(server)
             assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
@@ -181,7 +186,7 @@ def run(server):
 
         with sqlite3.connect(directory / "data.sqlite3") as connection:
             assert connection.execute("SELECT count(*) FROM users").fetchone()[0] == 3
-            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 2
+            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == migration_count(server)
         process, base = start(server, directory, port)
         try:
             status, logged_in = request(base, "POST", "/api/v1/auth/login", {
@@ -191,7 +196,7 @@ def run(server):
             process.terminate()
             process.wait(timeout=5)
         with sqlite3.connect(directory / "data.sqlite3") as connection:
-            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 2
+            assert connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == migration_count(server)
 
 
 if __name__ == "__main__":

@@ -50,9 +50,9 @@ namespace
                                std::int64_t cents, const std::string &date)
     {
         moneymate::Database::instance().client()->execSqlSync(
-            "INSERT INTO user_expenses(user_id, budget_id, category, amount_cents, date) "
-            "VALUES (?, ?, ?, ?, ?)",
-            user_id, budget_id, category, cents, date);
+            "INSERT INTO user_expenses(user_id, title, category, amount_cents, date, budget_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+            user_id, category, category, cents, date, budget_id);
     }
 
     void expectInvalidMonth(const std::string &month)
