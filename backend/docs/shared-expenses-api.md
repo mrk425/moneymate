@@ -17,6 +17,7 @@ All group routes require `Authorization: Bearer <token>` and are protected by
 | POST | `/api/v1/groups/{group_id}/expenses` | Group member who is the payer | 201 |
 | PUT | `/api/v1/groups/{group_id}/expenses/{expense_id}` | Group member who paid the expense | 200 |
 | GET | `/api/v1/groups/{group_id}/balances` | Group member | 200 |
+| GET | `/api/v1/groups/{group_id}/balances/suggested-settlements` | Group member | 200 |
 | POST | `/api/v1/groups/{group_id}/settlements` | Group member who is the sender | 201 |
 | POST | `/api/v1/groups/{group_id}/expenses/{expense_id}/receipt` | Group member | 201 |
 | GET | `/api/v1/groups/{group_id}/expenses/{expense_id}/receipt` | Group member | 200 |
@@ -61,6 +62,59 @@ This list is not paginated, because a group's member list is small.
       "settlements_received_cents": 33,
       "settlements_sent_cents": 0,
       "net_cents": 33
+    }
+  ]
+}
+```
+
+| Status | Code | When |
+|---:|---|---|
+| 401 | `missing_token` / `invalid_token` | No or bad bearer token |
+| 403 | `not_group_member` | Requester is not in the group |
+| 404 | `group_not_found` | Group does not exist |
+
+## GET /api/v1/groups/{group_id}/balances/suggested-settlements
+
+"Who pays whom": a short list of payments that, once made, brings every member's
+`net_cents` to zero. It is calculated from the same balances as the route above, so it
+always reflects the latest expenses, edits and recorded settlements. Nothing is stored.
+
+How the list is built: the member who owes the most pays the member who is owed the most,
+then this repeats until everyone is even. A group with *n* members who are not even needs at
+most *n − 1* payments. Ties go to the lower `user_id`, so every member sees the same list.
+
+- Items are in the order they were chosen (largest debt first). An empty `items` array means
+  the group is settled.
+- `amount_cents` is always positive. Names and usernames are included so a client can show
+  "Carol pays Alice $13.00" without another request.
+- `from_user_id`, `to_user_id` and `amount_cents` form a valid body for
+  `POST /api/v1/groups/{group_id}/settlements`, so a "Settle up" button can send them as-is.
+  Only the payer (`from_user_id`) may record it, so to show a user only their own payments,
+  filter by `from_user_id` (what they pay) or `to_user_id` (what they receive).
+
+**200 OK**: Alice +17.00, Bob −4.00, Carol −13.00
+
+```json
+{
+  "group_id": 7,
+  "items": [
+    {
+      "from_user_id": 3,
+      "from_username": "carol",
+      "from_name": "Carol",
+      "to_user_id": 1,
+      "to_username": "alice",
+      "to_name": "Alice",
+      "amount_cents": 1300
+    },
+    {
+      "from_user_id": 2,
+      "from_username": "bob",
+      "from_name": "Bob",
+      "to_user_id": 1,
+      "to_username": "alice",
+      "to_name": "Alice",
+      "amount_cents": 400
     }
   ]
 }
