@@ -236,6 +236,80 @@ final class BackendIntegrationUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Settled up")).count, 3)
     }
 
+    /// Any member renames the group (and sees the others' renames), and can leave once even.
+    /// Alice (in the app) owns the group, so leaving also hands ownership to Bob.
+    @MainActor
+    func testRenameGroupThenLeaveOnceSettled() async throws {
+        let suffix = String(Int(Date().timeIntervalSince1970))
+        let password = "correct horse battery"
+        let aliceEmail = "renamer\(suffix)@example.com"
+        let groupName = "Old \(suffix)"
+        let newName = "Ski Trip \(suffix)"
+        let bobsName = "Cabin \(suffix)"
+
+        let alice = try await apiRegister(name: "Alice \(suffix)", email: aliceEmail, password: password)
+        let bob = try await apiRegister(name: "Bob \(suffix)", email: "leavebob\(suffix)@example.com",
+                                        password: password)
+        let group = try await api("POST", "/groups", ["name": groupName], token: alice.token)
+        let groupId = try XCTUnwrap(group["id"] as? Int)
+        _ = try await api("POST", "/groups/\(groupId)/members", ["email": "leavebob\(suffix)@example.com"],
+                          token: alice.token)
+        // Bob pays $10 for Alice, so she owes him $10 and can't leave yet.
+        _ = try await api("POST", "/groups/\(groupId)/expenses",
+                          ["title": "Gas", "amount_cents": 1000, "paid_by_user_id": bob.id,
+                           "splits": [["user_id": alice.id, "share_amount_cents": 1000]]], token: bob.token)
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestsDisablePasswordAutoFill"]
+        app.launch()
+        signOutIfNeeded(app)
+        logIn(app, email: aliceEmail, password: password)
+        try waitForSignedIn(app)
+        openGroups(app)
+        openGroup(app, named: groupName, memberCount: 2)
+
+        // Rename from the options menu; the form starts with the current name.
+        openGroupMenuItem("Rename Group", in: app)
+        let nameField = app.textFields["Group name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        XCTAssertEqual(nameField.value as? String, groupName)
+        nameField.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()  // cursor at the end
+        nameField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: groupName.count) + newName)
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts[newName].waitForExistence(timeout: 10))
+
+        // Bob renames it from his phone; Alice's open screen picks it up.
+        _ = try await api("PATCH", "/groups/\(groupId)", ["name": bobsName], token: bob.token)
+        XCTAssertTrue(app.staticTexts[bobsName].waitForExistence(timeout: 3), "Rename by another member not shown")
+
+        // Owing money blocks leaving, with the reason.
+        openGroupMenuItem("Leave Group", in: app)
+        let blocked = app.alerts["You can't leave yet"]
+        XCTAssertTrue(blocked.waitForExistence(timeout: 5))
+        XCTAssertTrue(blocked.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You owe $10.00"))
+            .firstMatch.exists)
+        blocked.buttons["OK"].tap()
+
+        // Once she's paid Bob back, she can leave and the group drops off her list.
+        _ = try await api("POST", "/groups/\(groupId)/settlements",
+                          ["from_user_id": alice.id, "to_user_id": bob.id, "amount_cents": 1000], token: alice.token)
+        XCTAssertTrue(app.staticTexts["Everyone is settled up."].waitForExistence(timeout: 5))
+        openGroupMenuItem("Leave Group", in: app)
+        let confirm = app.buttons.matching(NSPredicate(format: "label == %@", "Leave Group")).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+
+        XCTAssertTrue(app.staticTexts["Split expenses and settle up"].waitForExistence(timeout: 10))
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+                                             object: app.staticTexts[bobsName])
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "Group still listed after leaving")
+
+        // Bob is now the owner and the only member.
+        let detail = try await api("GET", "/groups/\(groupId)", nil, token: bob.token)
+        XCTAssertEqual(detail["created_by_user_id"] as? Int, bob.id)
+        XCTAssertEqual((detail["members"] as? [Any])?.count, 1)
+    }
+
     // MARK: - Backend helpers (the "other member" in the live-update test)
 
     private struct APIAccount {
@@ -263,13 +337,15 @@ final class BackendIntegrationUITests: XCTestCase {
     }
 
     @MainActor
-    private func api(_ method: String, _ path: String, _ body: [String: Any], token: String? = nil) async throws
+    private func api(_ method: String, _ path: String, _ body: [String: Any]?, token: String? = nil) async throws
         -> [String: Any] {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:8080/api/v1" + path)!)
         request.httpMethod = method
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
         let data: Data
         let response: URLResponse
         do {
@@ -324,6 +400,20 @@ final class BackendIntegrationUITests: XCTestCase {
             _ = header.waitForExistence(timeout: 2)
         }
         XCTAssertTrue(header.waitForExistence(timeout: 5))
+    }
+
+    /// Picks an item from the group screen's "…" menu.
+    @MainActor
+    private func openGroupMenuItem(_ item: String, in app: XCUIApplication) {
+        let menu = app.buttons["group.options"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        let button = app.buttons[item]
+        for _ in 0..<3 where !button.exists {
+            menu.tap()
+            _ = button.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(button.exists, "No \(item) in the group menu")
+        button.tap()
     }
 
     /// From the Groups list, opens a group and waits for its screen.

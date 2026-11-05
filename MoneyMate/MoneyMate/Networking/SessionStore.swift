@@ -113,6 +113,14 @@ final class SessionStore {
         try await authorized { api, token in try await api.createGroup(token: token, name: name) }
     }
 
+    func renameGroup(id: Int64, name: String) async throws {
+        _ = try await authorized { api, token in try await api.renameGroup(token: token, id: id, name: name) }
+    }
+
+    func leaveGroup(id: Int64) async throws {
+        _ = try await authorized { api, token in try await api.leaveGroup(token: token, id: id) }
+    }
+
     func group(id: Int64) async throws -> APIGroupDetail {
         try await authorized { api, token in try await api.group(token: token, id: id) }
     }

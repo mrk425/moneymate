@@ -247,7 +247,9 @@ namespace
         }
         require(moneymate::BalanceService().suggestedSettlements(3, group.id)["items"].empty(),
                 "settled group still has suggestions");
-        for (const auto &item : moneymate::BalanceService().list(1, group.id)["items"])
+        // Keep the response alive: in C++20 a range-for over a member of a temporary dangles.
+        const auto response = moneymate::BalanceService().list(1, group.id);
+        for (const auto &item : response["items"])
             require(item["net_cents"].asInt64() == 0, "following the plan did not settle everyone");
 
         // Same access rules as the balances route.

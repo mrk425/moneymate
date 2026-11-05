@@ -3,9 +3,9 @@
 //  MoneyMate
 //
 //  One group: balances, who pays whom, shared expenses, members, and the actions on them
-//  (add member, add expense, settle up, receipts). The backend does all the
-//  calculating and enforces the rules; the screen only offers what's allowed:
-//  the owner adds members, and you can only log what you paid.
+//  (add member, add expense, settle up, receipts, rename, leave). The backend does all
+//  the calculating and enforces the rules; the screen only offers what's allowed:
+//  the owner adds members, you can only log what you paid, and you leave only when even.
 //
 
 import PhotosUI
@@ -15,7 +15,7 @@ import UniformTypeIdentifiers
 
 struct GroupDetailView: View {
     private enum Sheet: Identifiable {
-        case addMember, addExpense
+        case addMember, addExpense, rename
         /// `recipientId` preselects who you paid (from a suggested payment); nil lets you choose.
         case settleUp(recipientId: Int64?)
         case expense(APIExpense)
@@ -25,6 +25,7 @@ struct GroupDetailView: View {
             switch self {
             case .addMember: "addMember"
             case .addExpense: "addExpense"
+            case .rename: "rename"
             case .settleUp(let recipientId): "settleUp-\(recipientId.map(String.init) ?? "any")"
             case .expense(let expense): "expense-\(expense.id)"
             case .editExpense(let expense): "edit-expense-\(expense.id)"
@@ -34,6 +35,7 @@ struct GroupDetailView: View {
 
     @Environment(SessionStore.self) private var session
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
 
     let group: APIGroup
 
@@ -44,8 +46,17 @@ struct GroupDetailView: View {
     @State private var suggestions: [APISuggestedSettlement]?
     @State private var errorMessage: String?
     @State private var sheet: Sheet?
+    @State private var isConfirmingLeave = false
+    /// Why leaving isn't possible right now; shown instead of a request that would fail.
+    @State private var leaveBlockedReason: String?
+    @State private var isLeaving = false
+    @State private var hasLeft = false
 
     private var userId: Int64? { session.user?.id }
+    /// Both can change while the screen is open (a rename, or the owner leaving), so they
+    /// come from the latest fetch rather than the group this screen was opened with.
+    private var name: String { detail?.name ?? group.name }
+    private var ownerId: Int64 { detail?.createdByUserId ?? group.createdByUserId }
     private var members: [APIGroupMember] { detail?.members ?? [] }
     private var otherMembers: [APIGroupMember] { members.filter { $0.id != userId } }
 
@@ -53,7 +64,7 @@ struct GroupDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(group.name)
+                    Text(name)
                         .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(Theme.navy)
                     Text(members.count == 1 ? "1 member" : "\(members.count) members")
@@ -92,7 +103,7 @@ struct GroupDetailView: View {
                 }
 
                 GroupCard(title: "Members") {
-                    ForEach(members) { MemberRow(member: $0, isOwner: $0.id == group.createdByUserId) }
+                    ForEach(members) { MemberRow(member: $0, isOwner: $0.id == ownerId) }
                 }
             }
             .padding(28)
@@ -107,10 +118,40 @@ struct GroupDetailView: View {
             await keepInSync()
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Rename Group", systemImage: "pencil") { sheet = .rename }
+                    Button("Leave Group", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                        requestLeave()
+                    }
+                } label: {
+                    Label("Group options", systemImage: "ellipsis.circle")
+                }
+                .accessibilityIdentifier("group.options")
+                .disabled(detail == nil || isLeaving)
+            }
+        }
+        .confirmationDialog("Leave \(name)?", isPresented: $isConfirmingLeave, titleVisibility: .visible) {
+            Button("Leave Group", role: .destructive) { Task { await leave() } }
+        } message: {
+            Text(ownerId == userId
+                 ? "It will disappear from your groups and another member will become the owner."
+                 : "It will disappear from your groups. The owner can add you back later.")
+        }
+        .alert("You can't leave yet", isPresented: Binding(
+            get: { leaveBlockedReason != nil },
+            set: { if !$0 { leaveBlockedReason = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(leaveBlockedReason ?? "")
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .addMember:
                 AddMemberSheet(groupId: group.id) { await load() }
+            case .rename:
+                RenameGroupSheet(groupId: group.id, currentName: name) { await load() }
             case .addExpense:
                 if let userId {
                     AddExpenseSheet(groupId: group.id, payerId: userId, members: members) { await load() }
@@ -121,10 +162,10 @@ struct GroupDetailView: View {
                                   suggestions: suggestions ?? [], initialRecipientId: recipientId) { await load() }
                 }
             case .expense(let expense):
-                // Only the payer can edit, so nobody else sees a button that would fail.
+                // Only the payer can edit, and not once someone in the split has left the group
+                // (the backend refuses that), so nobody sees a button that would fail.
                 ExpenseDetailSheet(expense: expense, displayName: displayName,
-                                   onEdit: expense.paidByUserId == userId
-                                       ? { self.sheet = .editExpense(expense) } : nil)
+                                   onEdit: canEdit(expense) ? { self.sheet = .editExpense(expense) } : nil)
             case .editExpense(let expense):
                 if let userId {
                     AddExpenseSheet(groupId: group.id, payerId: userId, members: members,
@@ -159,7 +200,7 @@ struct GroupDetailView: View {
             .buttonStyle(PrimaryButtonStyle())
         }
 
-        if group.createdByUserId == userId {
+        if ownerId == userId {
             Button {
                 sheet = .addMember
             } label: {
@@ -192,6 +233,37 @@ struct GroupDetailView: View {
         }
     }
 
+    private func canEdit(_ expense: APIExpense) -> Bool {
+        let memberIds = Set(members.map(\.id))
+        return expense.paidByUserId == userId && expense.splits.allSatisfy { memberIds.contains($0.userId) }
+    }
+
+    /// The backend only lets you leave at a zero balance and never as the last member,
+    /// so explain those cases up front instead of sending a request that would fail.
+    private func requestLeave() {
+        let myNet = balances.first { $0.userId == userId }?.netCents ?? 0
+        if otherMembers.isEmpty {
+            leaveBlockedReason = "You're the only member of this group."
+        } else if myNet != 0 {
+            leaveBlockedReason = "\(BalanceText.summary(netCents: myNet)) in this group. "
+                + "Settle up first so everyone's balances still add up."
+        } else {
+            isConfirmingLeave = true
+        }
+    }
+
+    private func leave() async {
+        isLeaving = true
+        defer { isLeaving = false }
+        do {
+            try await session.leaveGroup(id: group.id)
+            hasLeft = true
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     private func displayName(_ id: Int64) -> String {
         if id == userId { return "You" }
         return members.first { $0.id == id }?.name ?? "Former member"
@@ -210,6 +282,7 @@ struct GroupDetailView: View {
                 return  // The screen went away.
             }
             // Don't change the data behind an open form, and stay quiet in the background.
+            guard !hasLeft else { return }
             guard sheet == nil, scenePhase == .active else { continue }
             await load()
         }
@@ -598,6 +671,55 @@ private struct AddExpenseSheet: View {
                 try await session.createExpense(groupId: groupId, expense: request)
             }
             await onAdded()
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Rename
+
+private struct RenameGroupSheet: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    let groupId: Int64
+    let onRenamed: () async -> Void
+    @State private var name: String
+    @State private var errorMessage: String?
+    @State private var isSaving = false
+
+    init(groupId: Int64, currentName: String, onRenamed: @escaping () async -> Void) {
+        self.groupId = groupId
+        self.onRenamed = onRenamed
+        _name = State(initialValue: currentName)
+    }
+
+    var body: some View {
+        FormSheet(title: "Rename Group", isSaving: isSaving, errorMessage: errorMessage) {
+            Section {
+                TextField("Group name", text: $name)
+            } footer: {
+                Text("Everyone in the group will see the new name.")
+            }
+        } onSave: {
+            await save()
+        }
+    }
+
+    private func save() async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Same limit as Validation.cc validateName (measured in UTF-8 bytes).
+        guard !trimmed.isEmpty, trimmed.utf8.count <= 100 else {
+            errorMessage = "Name must be 1 to 100 characters."
+            return
+        }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await session.renameGroup(id: groupId, name: trimmed)
+            await onRenamed()
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

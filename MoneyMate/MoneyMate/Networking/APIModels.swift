@@ -277,6 +277,19 @@ struct APIBalances: Decodable {
     }
 }
 
+/// DELETE /api/v1/groups/{id}/members/me. `newOwnerUserId` is set only when the owner left.
+struct APILeaveGroupResult: Decodable, Equatable {
+    let groupId: Int64
+    let userId: Int64
+    let newOwnerUserId: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case groupId = "group_id"
+        case userId = "user_id"
+        case newOwnerUserId = "new_owner_user_id"
+    }
+}
+
 /// One payment in the group's "who pays whom" plan (story #20). Making every payment in the
 /// plan brings all balances to zero; the backend keeps the list as short as it can.
 struct APISuggestedSettlement: Decodable, Identifiable, Equatable {

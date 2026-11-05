@@ -167,6 +167,28 @@ struct SharedExpenseContractTests {
         #expect(try APIClient.decode(APISuggestedSettlements.self, status: 200, data: body).items.isEmpty)
     }
 
+    @Test func renameSendsOnlyTheName() throws {
+        #expect(Set(try json(JSONEncoder().encode(GroupCreateRequest(name: "Ski Trip"))).keys) == ["name"])
+    }
+
+    /// Both shapes from the docs: the owner leaving (ownership moves) and anyone else leaving.
+    @Test func decodesLeaveGroupResults() throws {
+        let ownerLeft = try APIClient.decode(APILeaveGroupResult.self, status: 200,
+                                             data: Data(#"{"group_id":7,"user_id":1,"new_owner_user_id":3}"#.utf8))
+        #expect(ownerLeft == APILeaveGroupResult(groupId: 7, userId: 1, newOwnerUserId: 3))
+        let memberLeft = try APIClient.decode(APILeaveGroupResult.self, status: 200,
+                                              data: Data(#"{"group_id":7,"user_id":2,"new_owner_user_id":null}"#.utf8))
+        #expect(memberLeft.newOwnerUserId == nil)
+    }
+
+    @Test func leavingWithABalanceSurfacesTheServerReason() throws {
+        let body = Data(#"{"error":{"code":"balance_not_settled","message":"Settle up before leaving the group"}}"#.utf8)
+        #expect(throws: APIError.server(status: 409, code: "balance_not_settled",
+                                        message: "Settle up before leaving the group")) {
+            try APIClient.decode(APILeaveGroupResult.self, status: 409, data: body)
+        }
+    }
+
     @Test func expenseAndSettlementSendExactlyTheAcceptedFields() throws {
         let splits = [APIExpenseSplit(userId: 1, shareAmountCents: 100)]
         let expense = try json(JSONEncoder().encode(ExpenseCreateRequest(

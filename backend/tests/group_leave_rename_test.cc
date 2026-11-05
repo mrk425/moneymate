@@ -71,7 +71,9 @@ namespace
     {
         std::map<std::int64_t, std::int64_t> result;
         std::int64_t total = 0;
-        for (const auto &item : moneymate::BalanceService().list(requester, group_id)["items"])
+        // Keep the response alive: in C++20 a range-for over a member of a temporary dangles.
+        const auto response = moneymate::BalanceService().list(requester, group_id);
+        for (const auto &item : response["items"])
         {
             result[item["user_id"].asInt64()] = item["net_cents"].asInt64();
             total += item["net_cents"].asInt64();
