@@ -314,6 +314,40 @@ struct ReceiptFile: Equatable {
     let data: Data
 }
 
+/// GET /api/v1/dashboard. Mirrors DashboardService.cc; see backend/docs/dashboard-api.md.
+struct APIDashboard: Decodable, Equatable {
+    struct Group: Decodable, Equatable {
+        let groupId: Int64
+        let name: String
+        let netCents: Int64
+
+        enum CodingKeys: String, CodingKey {
+            case name
+            case groupId = "group_id"
+            case netCents = "net_cents"
+        }
+    }
+
+    let month: String
+    let totalSpentCents: Int64
+    let personalSpentCents: Int64
+    let groupShareCents: Int64
+    /// Nil when the user hasn't set a budget.
+    let budgetCents: Int64?
+    /// Nil when there is no budget. Negative when over budget.
+    let remainingBudgetCents: Int64?
+    let groups: [Group]
+
+    enum CodingKeys: String, CodingKey {
+        case month, groups
+        case totalSpentCents = "total_spent_cents"
+        case personalSpentCents = "personal_spent_cents"
+        case groupShareCents = "group_share_cents"
+        case budgetCents = "budget_cents"
+        case remainingBudgetCents = "remaining_budget_cents"
+    }
+}
+
 /// Error body produced by Errors.cc: {"error": {"code": "...", "message": "..."}}.
 struct APIErrorEnvelope: Decodable {
     struct Body: Decodable {

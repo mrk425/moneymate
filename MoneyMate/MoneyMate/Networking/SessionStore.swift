@@ -88,6 +88,12 @@ final class SessionStore {
         }
     }
 
+    // MARK: - Dashboard
+
+    func dashboard(month: String? = nil) async throws -> APIDashboard {
+        try await authorized { api, token in try await api.dashboard(token: token, month: month) }
+    }
+
     // MARK: - Groups
 
     /// Every group the user belongs to with their own net balance in it.
