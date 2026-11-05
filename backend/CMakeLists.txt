@@ -74,10 +74,14 @@ if(BUILD_TESTING)
     target_link_libraries(foundation_unit PRIVATE moneymate_core)
     add_executable(groups_unit tests/groups_test.cc)
     target_link_libraries(groups_unit PRIVATE moneymate_core)
+    add_executable(group_leave_rename_unit tests/group_leave_rename_test.cc)
+    target_link_libraries(group_leave_rename_unit PRIVATE moneymate_core)
     add_executable(expenses_unit tests/expenses_test.cc)
     target_link_libraries(expenses_unit PRIVATE moneymate_core)
     add_executable(balances_unit tests/balances_test.cc)
     target_link_libraries(balances_unit PRIVATE moneymate_core)
+    add_executable(suggested_settlements_unit tests/suggested_settlements_test.cc)
+    target_link_libraries(suggested_settlements_unit PRIVATE moneymate_core)
     add_executable(receipts_unit tests/receipts_test.cc)
     target_link_libraries(receipts_unit PRIVATE moneymate_core)
     add_executable(dashboard_unit tests/dashboard_test.cc)
@@ -88,10 +92,14 @@ if(BUILD_TESTING)
         COMMAND foundation_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME groups_unit
         COMMAND groups_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME group_leave_rename_unit
+        COMMAND group_leave_rename_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME expenses_unit
         COMMAND expenses_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME balances_unit
         COMMAND balances_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME suggested_settlements_unit
+        COMMAND suggested_settlements_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME receipts_unit
         COMMAND receipts_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME dashboard_unit
@@ -104,11 +112,17 @@ if(BUILD_TESTING)
     add_test(NAME groups_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/groups_integration.py
             $<TARGET_FILE:moneymate_server>)
+    add_test(NAME group_leave_rename_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/group_leave_rename_integration.py
+            $<TARGET_FILE:moneymate_server>)
     add_test(NAME expenses_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/expenses_integration.py
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME balances_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/balances_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME suggested_settlements_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/suggested_settlements_integration.py
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME receipts_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/receipts_integration.py

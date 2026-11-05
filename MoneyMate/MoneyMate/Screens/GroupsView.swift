@@ -15,9 +15,10 @@ struct GroupsView: View {
     @State private var hasLoaded = false
     @State private var errorMessage: String?
     @State private var isCreating = false
+    @State private var path: [APIGroup] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     PageHeader(title: "Groups", subtitle: "Split expenses and settle up",
@@ -50,6 +51,8 @@ struct GroupsView: View {
             .task { await load() }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: APIGroup.self) { GroupDetailView(group: $0) }
+            // Back from a group: it may have been renamed, settled or left, so reload.
+            .onChange(of: path) { if path.isEmpty { Task { await load() } } }
             .sheet(isPresented: $isCreating) {
                 NewGroupSheet { await load() }
             }

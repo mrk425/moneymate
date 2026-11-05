@@ -277,6 +277,55 @@ struct APIBalances: Decodable {
     }
 }
 
+/// DELETE /api/v1/groups/{id}/members/me. `newOwnerUserId` is set only when the owner left.
+struct APILeaveGroupResult: Decodable, Equatable {
+    let groupId: Int64
+    let userId: Int64
+    let newOwnerUserId: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case groupId = "group_id"
+        case userId = "user_id"
+        case newOwnerUserId = "new_owner_user_id"
+    }
+}
+
+/// One payment in the group's "who pays whom" plan (story #20). Making every payment in the
+/// plan brings all balances to zero; the backend keeps the list as short as it can.
+struct APISuggestedSettlement: Decodable, Identifiable, Equatable {
+    let fromUserId: Int64
+    let fromUsername: String
+    let fromName: String
+    let toUserId: Int64
+    let toUsername: String
+    let toName: String
+    let amountCents: Int64
+
+    /// Each step of the plan clears either the payer or the payee, so a pair appears only once.
+    var id: String { "\(fromUserId)-\(toUserId)" }
+
+    enum CodingKeys: String, CodingKey {
+        case fromUserId = "from_user_id"
+        case fromUsername = "from_username"
+        case fromName = "from_name"
+        case toUserId = "to_user_id"
+        case toUsername = "to_username"
+        case toName = "to_name"
+        case amountCents = "amount_cents"
+    }
+}
+
+/// GET /api/v1/groups/{id}/balances/suggested-settlements. Empty `items` means everyone is even.
+struct APISuggestedSettlements: Decodable {
+    let groupId: Int64
+    let items: [APISuggestedSettlement]
+
+    enum CodingKeys: String, CodingKey {
+        case items
+        case groupId = "group_id"
+    }
+}
+
 struct APISettlement: Decodable {
     let id: Int64
     let groupId: Int64

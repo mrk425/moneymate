@@ -72,6 +72,18 @@ namespace moneymate
         return rows[0]["paid_by"].as<std::int64_t>();
     }
 
+    bool ExpenseRepository::hasFormerMember(std::int64_t group_id, std::int64_t expense_id) const
+    {
+        const auto rows = Database::instance().client()->execSqlSync(
+            "SELECT 1 FROM expense_splits s "
+            "JOIN expenses e ON e.id = s.expense_id "
+            "WHERE e.id = ? AND e.group_id = ? AND NOT EXISTS ("
+            "  SELECT 1 FROM group_members gm WHERE gm.group_id = e.group_id AND gm.user_id = s.user_id"
+            ") LIMIT 1",
+            expense_id, group_id);
+        return !rows.empty();
+    }
+
     std::optional<ExpenseRecord> ExpenseRepository::update(std::int64_t group_id,
                                                            std::int64_t expense_id,
                                                            const ExpenseCreateInput &input) const

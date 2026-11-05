@@ -12,6 +12,10 @@ class GroupController : public drogon::HttpController<GroupController> {
     ADD_METHOD_TO(GroupController::get, "/api/v1/groups/{group_id}", drogon::Get, "moneymate::AuthFilter");
     ADD_METHOD_TO(GroupController::addMember, "/api/v1/groups/{group_id}/members", drogon::Post,
                   "moneymate::AuthFilter");
+    ADD_METHOD_TO(GroupController::rename, "/api/v1/groups/{group_id}", drogon::Patch,
+                  "moneymate::AuthFilter");
+    ADD_METHOD_TO(GroupController::leave, "/api/v1/groups/{group_id}/members/me", drogon::Delete,
+                  "moneymate::AuthFilter");
     METHOD_LIST_END
 
     void list(const drogon::HttpRequestPtr& request,
@@ -24,6 +28,12 @@ class GroupController : public drogon::HttpController<GroupController> {
     void addMember(const drogon::HttpRequestPtr& request,
                    std::function<void(const drogon::HttpResponsePtr&)>&& callback,
                    std::int64_t group_id);
+    void rename(const drogon::HttpRequestPtr& request,
+                std::function<void(const drogon::HttpResponsePtr&)>&& callback,
+                std::int64_t group_id);
+    void leave(const drogon::HttpRequestPtr& request,
+               std::function<void(const drogon::HttpResponsePtr&)>&& callback,
+               std::int64_t group_id);
 };
 
 }  // namespace moneymate

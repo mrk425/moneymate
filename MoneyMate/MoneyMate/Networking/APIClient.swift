@@ -104,6 +104,16 @@ struct APIClient {
         try await send("GET", "/api/v1/groups/\(id)", token: token)
     }
 
+    /// Any member may rename; the body has the same rules as creating a group.
+    func renameGroup(token: String, id: Int64, name: String) async throws -> APIGroup {
+        try await send("PATCH", "/api/v1/groups/\(id)", body: GroupCreateRequest(name: name), token: token)
+    }
+
+    /// Fails with 409 `balance_not_settled` or `last_member_cannot_leave`.
+    func leaveGroup(token: String, id: Int64) async throws -> APILeaveGroupResult {
+        try await send("DELETE", "/api/v1/groups/\(id)/members/me", token: token)
+    }
+
     func addMember(token: String, groupId: Int64, lookup: MemberLookupRequest) async throws -> APIGroupMember {
         try await send("POST", "/api/v1/groups/\(groupId)/members", body: lookup, token: token)
     }
@@ -143,6 +153,10 @@ struct APIClient {
 
     func balances(token: String, groupId: Int64) async throws -> APIBalances {
         try await send("GET", "/api/v1/groups/\(groupId)/balances", token: token)
+    }
+
+    func suggestedSettlements(token: String, groupId: Int64) async throws -> APISuggestedSettlements {
+        try await send("GET", "/api/v1/groups/\(groupId)/balances/suggested-settlements", token: token)
     }
 
     func createSettlement(token: String, groupId: Int64, settlement: SettlementCreateRequest) async throws -> APISettlement {

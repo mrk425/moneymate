@@ -113,6 +113,14 @@ final class SessionStore {
         try await authorized { api, token in try await api.createGroup(token: token, name: name) }
     }
 
+    func renameGroup(id: Int64, name: String) async throws {
+        _ = try await authorized { api, token in try await api.renameGroup(token: token, id: id, name: name) }
+    }
+
+    func leaveGroup(id: Int64) async throws {
+        _ = try await authorized { api, token in try await api.leaveGroup(token: token, id: id) }
+    }
+
     func group(id: Int64) async throws -> APIGroupDetail {
         try await authorized { api, token in try await api.group(token: token, id: id) }
     }
@@ -159,6 +167,10 @@ final class SessionStore {
 
     func balances(groupId: Int64) async throws -> [APIBalance] {
         try await authorized { api, token in try await api.balances(token: token, groupId: groupId).items }
+    }
+
+    func suggestedSettlements(groupId: Int64) async throws -> [APISuggestedSettlement] {
+        try await authorized { api, token in try await api.suggestedSettlements(token: token, groupId: groupId).items }
     }
 
     func recordSettlement(groupId: Int64, settlement: SettlementCreateRequest) async throws {
