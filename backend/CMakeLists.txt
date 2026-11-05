@@ -78,6 +78,8 @@ if(BUILD_TESTING)
     target_link_libraries(expenses_unit PRIVATE moneymate_core)
     add_executable(balances_unit tests/balances_test.cc)
     target_link_libraries(balances_unit PRIVATE moneymate_core)
+    add_executable(suggested_settlements_unit tests/suggested_settlements_test.cc)
+    target_link_libraries(suggested_settlements_unit PRIVATE moneymate_core)
     add_executable(receipts_unit tests/receipts_test.cc)
     target_link_libraries(receipts_unit PRIVATE moneymate_core)
     add_executable(dashboard_unit tests/dashboard_test.cc)
@@ -92,6 +94,8 @@ if(BUILD_TESTING)
         COMMAND expenses_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME balances_unit
         COMMAND balances_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME suggested_settlements_unit
+        COMMAND suggested_settlements_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME receipts_unit
         COMMAND receipts_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME dashboard_unit
@@ -109,6 +113,9 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME balances_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/balances_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME suggested_settlements_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/suggested_settlements_integration.py
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME receipts_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/receipts_integration.py
