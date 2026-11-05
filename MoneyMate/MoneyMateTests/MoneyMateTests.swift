@@ -260,3 +260,92 @@ final class LiveBackendTests: XCTestCase {
         XCTAssertEqual(balances.map(\.netCents), [0, 0])
     }
 }
+
+@MainActor
+struct PersonalExpenseTests {
+    /// Fixed calendar so results don't depend on the machine's time zone.
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Toronto")!
+        return calendar
+    }()
+
+    private func expense(_ id: Int64, _ title: String, _ category: String, _ cents: Int64,
+                         _ date: String) -> APIPersonalExpense {
+        APIPersonalExpense(id: id, title: title, category: category, amountCents: cents,
+                           date: date, createdAt: "2026-11-05T12:00:00Z")
+    }
+
+    @Test func decodesTheDocumentedListPage() throws {
+        let body = Data("""
+        {"items":[{"id":4,"title":"Lunch","category":"dining","amount_cents":1200,
+                   "date":"2026-11-05","created_at":"2026-11-05T17:02:11Z"}],"page":1,"page_size":100}
+        """.utf8)
+        let page = try APIClient.decode(APIPage<APIPersonalExpense>.self, status: 200, data: body)
+        #expect(page.items == [expense(4, "Lunch", "dining", 1200, "2026-11-05")
+            .withCreatedAt("2026-11-05T17:02:11Z")])
+    }
+
+    @Test func requestSendsExactlyTheAcceptedFields() throws {
+        let data = try JSONEncoder().encode(PersonalExpenseRequest(
+            title: "Lunch", category: "dining", amountCents: 1200, date: "2026-11-05"))
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys) == ["title", "category", "amount_cents", "date"])
+    }
+
+    @Test func calendarDaysRoundTripWithoutShifting() throws {
+        let date = try #require(CalendarDay.date(from: "2026-03-08", calendar: calendar))
+        #expect(CalendarDay.text(from: date, calendar: calendar) == "2026-03-08")
+        #expect(CalendarDay.date(from: "not a date", calendar: calendar) == nil)
+    }
+
+    @Test func spendingCategoriesMatchTheBackend() {
+        #expect(TransactionCategory.spending.map(\.rawValue) ==
+                ["housing", "groceries", "dining", "transportation", "entertainment",
+                 "shopping", "utilities", "travel", "other"])
+        #expect(TransactionCategory(serverName: "something-new") == .other)
+    }
+
+    @Test func groupsByMonthNewestFirstWithNegativeTotals() {
+        let sections = PersonalExpenseLedger.sections([
+            expense(1, "Rent", "housing", 90_000, "2026-10-01"),
+            expense(2, "Lunch", "dining", 1_200, "2026-11-05"),
+            expense(3, "Bus", "transportation", 300, "2026-11-05"),
+            expense(4, "Movie", "entertainment", 1_500, "2026-11-02"),
+        ], calendar: calendar)
+        #expect(sections.map(\.title) == ["November 2026", "October 2026"])
+        #expect(sections[0].transactions.map(\.merchant) == ["Bus", "Lunch", "Movie"])
+        #expect(sections[0].total == Decimal(string: "-30")!)
+        #expect(sections[1].transactions.map(\.expenseId) == [1])
+        #expect(sections[1].total == -900)
+    }
+
+    @Test func summaryComparesThisMonthWithLastMonth() throws {
+        let now = try #require(CalendarDay.date(from: "2026-11-15", calendar: calendar))
+        let summary = PersonalExpenseLedger.summary([
+            expense(1, "Groceries", "groceries", 10_000, "2026-10-10"),
+            expense(2, "Groceries", "groceries", 7_500, "2026-11-10"),
+            expense(3, "Old", "other", 2_500, "2026-08-01"),
+        ], now: now, calendar: calendar)
+        #expect(summary.totalIncome == 0)
+        #expect(summary.totalExpenses == 200)
+        #expect(summary.netBalance == -200)
+        #expect(abs(summary.netChange - 0.25) < 0.0001)  // spent 25% less than last month
+        #expect(PersonalExpenseLedger.summary([], now: now, calendar: calendar).netChange == 0)
+    }
+
+    @Test func filterAndSearchNarrowTheList() {
+        let expenses = [expense(1, "Lunch", "dining", 1_200, "2026-11-05"),
+                        expense(2, "Rent", "housing", 90_000, "2026-11-01")]
+        #expect(PersonalExpenseLedger.visible(expenses, filter: .all, search: " lun ").map(\.id) == [1])
+        #expect(PersonalExpenseLedger.visible(expenses, filter: .expenses, search: "HOUSING").map(\.id) == [2])
+        #expect(PersonalExpenseLedger.visible(expenses, filter: .income, search: "").isEmpty)
+    }
+}
+
+private extension APIPersonalExpense {
+    func withCreatedAt(_ value: String) -> APIPersonalExpense {
+        APIPersonalExpense(id: id, title: title, category: category, amountCents: amountCents,
+                           date: date, createdAt: value)
+    }
+}

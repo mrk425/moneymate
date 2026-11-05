@@ -141,6 +141,37 @@ struct SettlementCreateRequest: Encodable {
 // ReceiptController.cc. Money is always integer cents; see backend/docs/shared-expenses-api.md.
 
 /// One page of a list route.
+/// A user's own (non-group) expense from /api/v1/personal-expenses.
+struct APIPersonalExpense: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let title: String
+    /// Lowercase name matching `TransactionCategory`, e.g. "dining".
+    let category: String
+    let amountCents: Int64
+    /// Calendar day as "YYYY-MM-DD".
+    let date: String
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, category, date
+        case amountCents = "amount_cents"
+        case createdAt = "created_at"
+    }
+}
+
+/// Body for adding or editing a personal expense; an edit replaces every field.
+struct PersonalExpenseRequest: Encodable, Equatable {
+    let title: String
+    let category: String
+    let amountCents: Int64
+    let date: String
+
+    enum CodingKeys: String, CodingKey {
+        case title, category, date
+        case amountCents = "amount_cents"
+    }
+}
+
 struct APIPage<Item: Decodable>: Decodable {
     let items: [Item]
 }

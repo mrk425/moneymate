@@ -127,6 +127,24 @@ final class SessionStore {
         }
     }
 
+    func personalExpenses() async throws -> [APIPersonalExpense] {
+        try await authorized { api, token in try await api.personalExpenses(token: token) }
+    }
+
+    func createPersonalExpense(_ expense: PersonalExpenseRequest) async throws {
+        _ = try await authorized { api, token in try await api.createPersonalExpense(token: token, expense: expense) }
+    }
+
+    func updatePersonalExpense(id: Int64, _ expense: PersonalExpenseRequest) async throws {
+        _ = try await authorized { api, token in
+            try await api.updatePersonalExpense(token: token, id: id, expense: expense)
+        }
+    }
+
+    func deletePersonalExpense(id: Int64) async throws {
+        try await authorized { api, token in try await api.deletePersonalExpense(token: token, id: id) }
+    }
+
     func updateExpense(groupId: Int64, expenseId: Int64, expense: ExpenseCreateRequest) async throws {
         _ = try await authorized { api, token in
             try await api.updateExpense(token: token, groupId: groupId, expenseId: expenseId, expense: expense)

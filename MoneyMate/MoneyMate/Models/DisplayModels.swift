@@ -60,6 +60,8 @@ struct TransactionItem: Identifiable {
     let date: Date
     /// Negative for expenses, positive for income.
     let amount: Decimal
+    /// The backend personal expense this row shows, so tapping it can open the editor.
+    var expenseId: Int64? = nil
 }
 
 /// A group of transactions shown under one month header.

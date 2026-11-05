@@ -114,6 +114,25 @@ struct APIClient {
         try await send("PUT", "/api/v1/groups/\(groupId)/expenses/\(expenseId)", body: expense, token: token)
     }
 
+    func personalExpenses(token: String) async throws -> [APIPersonalExpense] {
+        try await allPages("/api/v1/personal-expenses", token: token)
+    }
+
+    func createPersonalExpense(token: String, expense: PersonalExpenseRequest) async throws -> APIPersonalExpense {
+        try await send("POST", "/api/v1/personal-expenses", body: expense, token: token)
+    }
+
+    func updatePersonalExpense(token: String, id: Int64, expense: PersonalExpenseRequest) async throws -> APIPersonalExpense {
+        try await send("PUT", "/api/v1/personal-expenses/\(id)", body: expense, token: token)
+    }
+
+    /// The server answers 204 with an empty body, so there is nothing to decode.
+    func deletePersonalExpense(token: String, id: Int64) async throws {
+        let request = try makeRequest("DELETE", "/api/v1/personal-expenses/\(id)", token: token)
+        let (data, status) = try await perform(request)
+        try Self.requireSuccess(status: status, data: data)
+    }
+
     func balances(token: String, groupId: Int64) async throws -> APIBalances {
         try await send("GET", "/api/v1/groups/\(groupId)/balances", token: token)
     }
