@@ -77,7 +77,112 @@ final class BackendIntegrationUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(invalidCredentials).firstMatch.waitForExistence(timeout: 30))
     }
 
+    /// One member logs a shared expense, the other sees what they owe and settles it.
+    @MainActor
+    func testGroupExpenseAndSettleUpBetweenTwoMembers() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestsDisablePasswordAutoFill"]
+        app.launch()
+        signOutIfNeeded(app)
+
+        let suffix = String(Int(Date().timeIntervalSince1970))
+        let password = "correct horse battery"
+        let ownerEmail = "owner\(suffix)@example.com"
+        let friendEmail = "friend\(suffix)@example.com"
+        let groupName = "Trip \(suffix)"
+
+        // The friend needs an account before they can be added to a group.
+        register(app, name: "Friend \(suffix)", email: friendEmail, password: password)
+        try waitForSignedIn(app)
+        openSettings(app)
+        signOut(app)
+
+        register(app, name: "Owner \(suffix)", email: ownerEmail, password: password)
+        try waitForSignedIn(app)
+
+        // Create the group and add the friend by email.
+        openGroups(app)
+        tapButton("New Group", in: app)
+        type(groupName, into: app.textFields["Group name"])
+        app.buttons["Create"].tap()
+        let groupRow = app.staticTexts[groupName]
+        XCTAssertTrue(groupRow.waitForExistence(timeout: 15))
+        groupRow.tap()
+
+        tapButton("Add Member", in: app)
+        type(friendEmail, into: app.textFields["Email or username"])
+        app.buttons["Add"].tap()
+        XCTAssertTrue(app.staticTexts["2 members"].waitForExistence(timeout: 15))
+
+        // A $30 expense split equally: the friend owes half.
+        tapButton("Add Expense", in: app)
+        type("Dinner", into: app.textFields["Title"])
+        type("30", into: app.textFields["Amount"])
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Dinner"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["You get back $15.00"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Owes $15.00"].exists)
+
+        // Switch to the friend, who sees the debt and records paying it.
+        app.navigationBars.buttons.firstMatch.tap()
+        openSettings(app)
+        signOut(app)
+        logIn(app, email: friendEmail, password: password)
+        try waitForSignedIn(app)
+
+        openGroups(app)
+        XCTAssertTrue(app.staticTexts["You owe $15.00"].waitForExistence(timeout: 15))
+        groupRow.tap()
+        tapButton("Settle Up", in: app)
+        XCTAssertEqual(app.textFields["Amount"].value as? String, "15.00")
+        app.buttons["Record"].tap()
+        let settled = app.staticTexts.matching(NSPredicate(format: "label == %@", "Settled up"))
+        XCTAssertTrue(settled.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertEqual(settled.count, 2)
+    }
+
     // MARK: - Helpers
+
+    @MainActor
+    private func register(_ app: XCUIApplication, name: String, email: String, password: String) {
+        app.buttons["auth.mode.signUp"].tap()
+        type(name, into: app.textFields["Your name"])
+        type(email, into: app.textFields["you@queensu.ca"])
+        type(password, into: app.secureTextFields["Password"])
+        type(password, into: app.secureTextFields["Re-enter password"])
+        submit(app)
+    }
+
+    @MainActor
+    private func logIn(_ app: XCUIApplication, email: String, password: String) {
+        type(email, into: app.textFields["you@queensu.ca"])
+        type(password, into: app.secureTextFields["Password"])
+        submit(app)
+    }
+
+    @MainActor
+    private func tapButton(_ label: String, in app: XCUIApplication) {
+        let predicate = NSPredicate(format: "label CONTAINS %@", label)
+        let button = app.buttons.matching(predicate).firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 15), "No \(label) button")
+        dismissSavePasswordPrompt()
+        button.tap()
+    }
+
+    @MainActor
+    private func openGroups(_ app: XCUIApplication) {
+        let header = app.staticTexts["Split expenses and settle up"]
+        for _ in 0..<5 where !header.exists {
+            if dismissSavePasswordPrompt() { continue }
+            if app.tabBars.firstMatch.exists {
+                app.tabBars.buttons["Groups"].tap()
+            } else {
+                app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Groups")).firstMatch.tap()
+            }
+            _ = header.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+    }
 
     @MainActor
     private func type(_ text: String, into field: XCUIElement) {

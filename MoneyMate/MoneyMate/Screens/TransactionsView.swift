@@ -2,9 +2,8 @@
 //  TransactionsView.swift
 //  MoneyMate
 //
-//  Transactions screen: filter bar, summary stats, and transactions grouped by month.
-//  UI only. Filtering, searching and totals will be provided by the C++ core;
-//  the filter/search state here is just captured so it can be passed along later.
+//  Transactions screen: filter bar, summary stats, and the user's personal income and
+//  expenses grouped by month, loaded from /api/v1/personal-expenses. Tap Add or a row to change them.
 //
 
 import SwiftUI
@@ -16,11 +15,30 @@ enum TransactionFilter: String, CaseIterable, Identifiable {
 }
 
 struct TransactionsView: View {
-    var summary: TransactionsSummary = SampleData.transactionsSummary
-    var sections: [TransactionSection] = SampleData.transactionSections
+    private enum Sheet: Identifiable {
+        case add
+        case edit(APIPersonalExpense)
 
+        var id: String {
+            switch self {
+            case .add: "add"
+            case .edit(let expense): "edit-\(expense.id)"
+            }
+        }
+    }
+
+    @Environment(SessionStore.self) private var session
+
+    @State private var expenses: [APIPersonalExpense] = []
+    @State private var hasLoaded = false
+    @State private var errorMessage: String?
+    @State private var sheet: Sheet?
     @State private var filter: TransactionFilter = .all
     @State private var searchText = ""
+
+    private var sections: [TransactionSection] {
+        PersonalExpenseLedger.sections(PersonalExpenseLedger.visible(expenses, filter: filter, search: searchText))
+    }
 
     var body: some View {
         ScrollView {
@@ -30,20 +48,56 @@ struct TransactionsView: View {
                     subtitle: "Track and manage all your income and expenses",
                     actionTitle: "Add"
                 ) {
-                    // TODO: Present add-transaction flow.
+                    sheet = .add
                 }
 
                 FilterBar(filter: $filter, searchText: $searchText)
 
-                SummaryCard(summary: summary)
+                SummaryCard(summary: PersonalExpenseLedger.summary(expenses))
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.red)
+                } else if !hasLoaded {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else if sections.isEmpty {
+                    Text(expenses.isEmpty ? "No entries yet. Tap Add to record income or an expense." : "Nothing matches.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.secondaryText)
+                }
 
                 ForEach(sections) { section in
-                    MonthSectionCard(section: section)
+                    MonthSectionCard(section: section) { item in
+                        if let expense = expenses.first(where: { $0.id == item.expenseId }) {
+                            sheet = .edit(expense)
+                        }
+                    }
                 }
             }
             .padding(28)
         }
         .scrollIndicators(.hidden)
+        .refreshable { await load() }
+        .task { await load() }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .add:
+                PersonalExpenseSheet { await load() }
+            case .edit(let expense):
+                PersonalExpenseSheet(existing: expense) { await load() }
+            }
+        }
+    }
+
+    private func load() async {
+        do {
+            expenses = try await session.personalExpenses()
+            errorMessage = nil
+        } catch where !error.isCancellation {
+            errorMessage = error.localizedDescription
+        } catch {}
+        hasLoaded = true
     }
 }
 
@@ -207,6 +261,7 @@ struct ChangeBadge: View {
 
 private struct MonthSectionCard: View {
     let section: TransactionSection
+    let onSelect: (TransactionItem) -> Void
     @State private var isExpanded = true
 
     var body: some View {
@@ -234,7 +289,7 @@ private struct MonthSectionCard: View {
             if isExpanded {
                 VStack(spacing: 0) {
                     ForEach(section.transactions) { transaction in
-                        TransactionRow(transaction: transaction)
+                        TransactionRow(transaction: transaction) { onSelect(transaction) }
                         if transaction.id != section.transactions.last?.id {
                             Divider().overlay(Theme.border)
                         }
@@ -249,13 +304,12 @@ private struct MonthSectionCard: View {
 
 private struct TransactionRow: View {
     let transaction: TransactionItem
+    let onTap: () -> Void
 
     private var isIncome: Bool { transaction.amount > 0 }
 
     var body: some View {
-        Button {
-            // TODO: Show transaction details.
-        } label: {
+        Button(action: onTap) {
             HStack(spacing: 16) {
                 VStack(spacing: 0) {
                     Text(transaction.date.formatted(.dateTime.month(.abbreviated)))
@@ -299,4 +353,5 @@ private struct TransactionRow: View {
 #Preview {
     TransactionsView()
         .background(Theme.background)
+        .environment(SessionStore(previewUser: .preview))
 }

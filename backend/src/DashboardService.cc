@@ -1,0 +1,152 @@
+/*
+This file builds the dashboard summary: monthly spending and income, remaining budget, and the
+user's net balance in each group, calculated the same way as GET /groups/{id}/balances.
+*/
+
+#include "moneymate/DashboardService.h"
+
+#include "moneymate/BalanceService.h"
+#include "moneymate/Database.h"
+#include "moneymate/Errors.h"
+#include "moneymate/SettlementRepository.h"
+
+#include <cctype>
+#include <ctime>
+#include <stdexcept>
+
+namespace moneymate
+{
+    namespace
+    {
+        std::int64_t checkedAdd(std::int64_t left, std::int64_t right)
+        {
+            std::int64_t result = 0;
+            if (__builtin_add_overflow(left, right, &result))
+                throw std::overflow_error("spending exceeds the supported range");
+            return result;
+        }
+
+        // Both date formats start with "YYYY-MM", so the first seven characters are the month.
+        std::int64_t personalTotalCents(std::int64_t user_id, const std::string &type, const std::string &month)
+        {
+            const auto rows = Database::instance().client()->execSqlSync(
+                "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM user_expenses "
+                "WHERE user_id = ? AND type = ? AND substr(date, 1, 7) = ?",
+                user_id, type, month);
+            return rows[0]["total"].as<std::int64_t>();
+        }
+
+        std::int64_t groupShareCents(std::int64_t user_id, const std::string &month)
+        {
+            const auto rows = Database::instance().client()->execSqlSync(
+                "SELECT COALESCE(SUM(s.share_amount_cents), 0) AS total "
+                "FROM expense_splits s JOIN expenses e ON e.id = s.expense_id "
+                "WHERE s.user_id = ? AND substr(e.created_at, 1, 7) = ?",
+                user_id, month);
+            return rows[0]["total"].as<std::int64_t>();
+        }
+
+        std::optional<std::int64_t> budgetCents(std::int64_t user_id)
+        {
+            const auto rows = Database::instance().client()->execSqlSync(
+                "SELECT SUM(c.planned_amount_cents) AS total "
+                "FROM budget_categories c JOIN budgets b ON b.id = c.budget_id "
+                "WHERE b.user_id = ?",
+                user_id);
+            if (rows[0]["total"].isNull())
+                return std::nullopt;
+            return rows[0]["total"].as<std::int64_t>();
+        }
+
+        Json::Value groupBalances(std::int64_t user_id)
+        {
+            const auto groups = Database::instance().client()->execSqlSync(
+                "SELECT g.id, g.name FROM groups g "
+                "JOIN group_members gm ON gm.group_id = g.id "
+                "WHERE gm.user_id = ? "
+                "ORDER BY g.created_at DESC, g.id DESC",
+                user_id);
+            Json::Value items(Json::arrayValue);
+            for (const auto &group : groups)
+            {
+                const auto group_id = group["id"].as<std::int64_t>();
+                std::int64_t net = 0;
+                for (const auto &totals : SettlementRepository().memberTotals(group_id))
+                {
+                    if (totals.user_id == user_id)
+                        net = netBalanceCents(totals);
+                }
+                Json::Value item(Json::objectValue);
+                item["group_id"] = Json::Int64(group_id);
+                item["name"] = group["name"].as<std::string>();
+                item["net_cents"] = Json::Int64(net);
+                items.append(item);
+            }
+            return items;
+        }
+
+        Json::Value optionalCents(std::optional<std::int64_t> cents)
+        {
+            return cents ? Json::Value(Json::Int64(*cents)) : Json::Value(Json::nullValue);
+        }
+    } // namespace
+
+    std::string currentUtcMonth()
+    {
+        const auto now = std::time(nullptr);
+        std::tm utc{};
+        gmtime_r(&now, &utc);
+        char buffer[8];
+        std::strftime(buffer, sizeof buffer, "%Y-%m", &utc);
+        return buffer;
+    }
+
+    std::string validateMonth(const std::string &month)
+    {
+        const auto invalid = [] {
+            return DomainError(drogon::k400BadRequest, "invalid_month", "month must be in YYYY-MM format");
+        };
+        if (month.size() != 7 || month[4] != '-')
+            throw invalid();
+        for (std::size_t i = 0; i < month.size(); ++i)
+        {
+            if (i != 4 && !std::isdigit(static_cast<unsigned char>(month[i])))
+                throw invalid();
+        }
+        const auto number = std::stoi(month.substr(5, 2));
+        if (number < 1 || number > 12)
+            throw invalid();
+        return month;
+    }
+
+    std::optional<std::int64_t> remainingBudgetCents(std::optional<std::int64_t> budget_cents,
+                                                     std::int64_t spent_cents)
+    {
+        if (!budget_cents)
+            return std::nullopt;
+        std::int64_t result = 0;
+        if (__builtin_sub_overflow(*budget_cents, spent_cents, &result))
+            throw std::overflow_error("remaining budget exceeds the supported range");
+        return result;
+    }
+
+    Json::Value DashboardService::summary(std::int64_t user_id, const std::string &month) const
+    {
+        const auto personal = personalTotalCents(user_id, "expense", month);
+        const auto group_share = groupShareCents(user_id, month);
+        const auto spent = checkedAdd(personal, group_share);
+        const auto budget = budgetCents(user_id);
+
+        Json::Value response(Json::objectValue);
+        response["month"] = month;
+        response["total_spent_cents"] = Json::Int64(spent);
+        response["personal_spent_cents"] = Json::Int64(personal);
+        response["group_share_cents"] = Json::Int64(group_share);
+        response["total_income_cents"] = Json::Int64(personalTotalCents(user_id, "income", month));
+        response["budget_cents"] = optionalCents(budget);
+        response["remaining_budget_cents"] = optionalCents(remainingBudgetCents(budget, spent));
+        response["groups"] = groupBalances(user_id);
+        return response;
+    }
+
+} // namespace moneymate

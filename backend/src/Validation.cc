@@ -338,6 +338,99 @@ namespace moneymate
         return input;
     }
 
+    const std::vector<std::string> &personalExpenseCategories()
+    {
+        static const std::vector<std::string> categories{
+            "housing", "groceries", "dining", "transportation", "entertainment",
+            "shopping", "utilities", "travel", "other"};
+        return categories;
+    }
+
+    const std::vector<std::string> &personalIncomeCategories()
+    {
+        static const std::vector<std::string> categories{"income", "other"};
+        return categories;
+    }
+
+    PersonalExpenseInput validatePersonalExpense(const Json::Value &json)
+    {
+        requireOnlyFields(json, {"title", "category", "amount_cents", "date", "type"});
+        std::string type = "expense";
+        if (json.isMember("type"))
+        {
+            if (!json["type"].isString() ||
+                (json["type"].asString() != "expense" && json["type"].asString() != "income"))
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_type",
+                                  "type must be \"expense\" or \"income\"");
+            }
+            type = json["type"].asString();
+        }
+
+        if (!json.isMember("title") || !json["title"].isString())
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_title",
+                              "Title is required and must be a string");
+        }
+        auto title = trim(json["title"].asString());
+        if (title.empty() || title.size() > 100)
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_title",
+                              "Title must be 1 to 100 characters");
+        }
+
+        std::string category;
+        if (json.isMember("category") && json["category"].isString())
+        {
+            category = trim(json["category"].asString());
+            std::transform(category.begin(), category.end(), category.begin(),
+                           [](unsigned char c)
+                           { return static_cast<char>(std::tolower(c)); });
+        }
+        const bool is_income = type == "income";
+        const auto &allowed = is_income ? personalIncomeCategories() : personalExpenseCategories();
+        if (std::find(allowed.begin(), allowed.end(), category) == allowed.end())
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_category",
+                              is_income ? "category for income must be one of: income, other"
+                                        : "category must be one of: housing, groceries, dining, transportation, "
+                                          "entertainment, shopping, utilities, travel, other");
+        }
+
+        if (!json.isMember("amount_cents"))
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_money",
+                              "amount_cents must be positive integer cents");
+        }
+        const auto amount_cents = positiveCents(json["amount_cents"], "amount_cents");
+
+        // A real calendar date written exactly as YYYY-MM-DD, so dates sort correctly as text.
+        const DomainError invalid_date(drogon::k400BadRequest, "invalid_date",
+                                       "date must be a real date written as YYYY-MM-DD");
+        if (!json.isMember("date") || !json["date"].isString())
+            throw invalid_date;
+        const auto date = json["date"].asString();
+        if (date.size() != 10 || date[4] != '-' || date[7] != '-')
+            throw invalid_date;
+        for (const auto index : {0, 1, 2, 3, 5, 6, 8, 9})
+        {
+            if (!std::isdigit(static_cast<unsigned char>(date[index])))
+                throw invalid_date;
+        }
+        const int year = std::stoi(date.substr(0, 4));
+        const int month = std::stoi(date.substr(5, 2));
+        const int day = std::stoi(date.substr(8, 2));
+        const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        constexpr int days_in_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        if (year < 1900 || month < 1 || month > 12 || day < 1 ||
+            day > days_in_month[month - 1] + (month == 2 && leap ? 1 : 0))
+        {
+            throw invalid_date;
+        }
+
+        return {std::move(title), std::move(category), amount_cents, date, std::move(type)};
+    }
+
     std::int64_t positiveCents(const Json::Value &value, const std::string &field)
     {
         // Financial writes use integer cents so clients cannot send rounded floats.

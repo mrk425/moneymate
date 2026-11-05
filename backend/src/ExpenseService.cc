@@ -36,6 +36,40 @@ namespace moneymate
             }
             return value;
         }
+
+        // Shared by create and update: the payer and every split participant must be current
+        // members, and the requester must be the one paying.
+        void requireValidParticipants(std::int64_t requester_user_id,
+                                      std::int64_t group_id,
+                                      const ExpenseCreateInput &input)
+        {
+            std::unordered_set<std::int64_t> member_ids;
+            for (const auto &member : GroupRepository().listMembers(group_id))
+                member_ids.insert(member.id);
+            if (!member_ids.contains(input.paid_by_user_id))
+            {
+                throw DomainError(drogon::k422UnprocessableEntity, "payer_not_group_member",
+                                  "The payer must be a member of the group");
+            }
+            for (const auto &split : input.splits)
+            {
+                if (!member_ids.contains(split.user_id))
+                {
+                    throw DomainError(drogon::k422UnprocessableEntity, "participant_not_group_member",
+                                      "Every split participant must be a member of the group");
+                }
+            }
+            if (requester_user_id != input.paid_by_user_id)
+            {
+                throw DomainError(drogon::k422UnprocessableEntity, "payer_mismatch",
+                                  "The requester must be the expense payer");
+            }
+        }
+
+        DomainError expenseNotFound()
+        {
+            return DomainError(drogon::k404NotFound, "expense_not_found", "Expense not found");
+        }
     } // namespace
 
     Json::Value ExpenseService::create(std::int64_t requester_user_id,
@@ -43,29 +77,30 @@ namespace moneymate
                                        const ExpenseCreateInput &input) const
     {
         GroupAuthorizationService().requireMember(group_id, requester_user_id);
-
-        std::unordered_set<std::int64_t> member_ids;
-        for (const auto &member : GroupRepository().listMembers(group_id))
-            member_ids.insert(member.id);
-        if (!member_ids.contains(input.paid_by_user_id))
-        {
-            throw DomainError(drogon::k422UnprocessableEntity, "payer_not_group_member",
-                              "The payer must be a member of the group");
-        }
-        for (const auto &split : input.splits)
-        {
-            if (!member_ids.contains(split.user_id))
-            {
-                throw DomainError(drogon::k422UnprocessableEntity, "participant_not_group_member",
-                                  "Every split participant must be a member of the group");
-            }
-        }
-        if (requester_user_id != input.paid_by_user_id)
-        {
-            throw DomainError(drogon::k422UnprocessableEntity, "payer_mismatch",
-                              "The requester must be the expense payer");
-        }
+        requireValidParticipants(requester_user_id, group_id, input);
         return expenseJson(ExpenseRepository().create(group_id, input));
+    }
+
+    Json::Value ExpenseService::update(std::int64_t requester_user_id,
+                                       std::int64_t group_id,
+                                       std::int64_t expense_id,
+                                       const ExpenseCreateInput &input) const
+    {
+        GroupAuthorizationService().requireMember(group_id, requester_user_id);
+        const auto payer = ExpenseRepository().findPayer(group_id, expense_id);
+        if (!payer)
+            throw expenseNotFound();
+        if (*payer != requester_user_id)
+        {
+            throw DomainError(drogon::k403Forbidden, "not_expense_payer",
+                              "Only the person who paid can edit this expense");
+        }
+        requireValidParticipants(requester_user_id, group_id, input);
+        auto updated = ExpenseRepository().update(group_id, expense_id, input);
+        // Empty only if the expense vanished or changed payer between the check and the write.
+        if (!updated)
+            throw expenseNotFound();
+        return expenseJson(*updated);
     }
 
     Json::Value ExpenseService::list(std::int64_t requester_user_id,

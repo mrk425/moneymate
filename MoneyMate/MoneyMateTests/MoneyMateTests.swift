@@ -10,6 +10,7 @@
 
 import Foundation
 import Testing
+import XCTest
 @testable import MoneyMate
 
 @MainActor
@@ -22,13 +23,14 @@ struct APIContractTests {
     @Test func decodesSessionFromRegisterAndLogin() throws {
         let body = Data("""
         {"token":"abc.def.ghi","token_type":"Bearer","expires_in_seconds":86400,
-         "user":{"id":7,"name":"Taylor","email":"taylor@example.com","preferences":{},
+         "user":{"id":7,"name":"Taylor","email":"taylor@example.com","username":"taylor","preferences":{},
                  "created_at":"2026-10-08T12:00:00Z"}}
         """.utf8)
         let session = try APIClient.decode(AuthSession.self, status: 201, data: body)
         #expect(session.token == "abc.def.ghi")
         #expect(session.expiresInSeconds == 86400)
         #expect(session.user.id == 7)
+        #expect(session.user.username == "taylor")
         #expect(session.user.createdAt == "2026-10-08T12:00:00Z")
         // New accounts have `{}` preferences, which must fall back to defaults.
         #expect(session.user.preferences == UserPreferences())
@@ -69,6 +71,8 @@ struct APIContractTests {
     @Test func registerAndLoginSendExactlyTheAcceptedFields() throws {
         let register = try json(JSONEncoder().encode(RegisterRequest(name: "A", email: "a@b.co", password: "x")))
         #expect(Set(register.keys) == ["name", "email", "password"])
+        let withUsername = try json(JSONEncoder().encode(RegisterRequest(name: "A", email: "a@b.co", password: "x", username: "a_b")))
+        #expect(Set(withUsername.keys) == ["name", "email", "password", "username"])
         let login = try json(JSONEncoder().encode(LoginRequest(email: "a@b.co", password: "x")))
         #expect(Set(login.keys) == ["email", "password"])
     }
@@ -93,5 +97,272 @@ struct APIContractTests {
         #expect(throws: APIError.invalidResponse) {
             try APIClient.decode(APIUser.self, status: 200, data: Data(#"{"id":"not a number"}"#.utf8))
         }
+    }
+}
+
+@MainActor
+struct SharedExpenseContractTests {
+
+    private func json(_ data: Data) throws -> [String: Any] {
+        try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @Test func decodesGroupWithMembers() throws {
+        let body = Data("""
+        {"id":7,"name":"Apartment","created_by_user_id":1,"created_at":"2026-10-27T12:00:00Z",
+         "members":[{"id":1,"username":"taylor","name":"Taylor","email":"t@example.com"}]}
+        """.utf8)
+        let group = try APIClient.decode(APIGroupDetail.self, status: 200, data: body)
+        #expect(group.createdByUserId == 1)
+        #expect(group.members.map(\.username) == ["taylor"])
+    }
+
+    @Test func decodesExpenseListPage() throws {
+        let body = Data("""
+        {"items":[{"id":3,"group_id":7,"title":"Lunch","description":"","amount_cents":1001,
+                   "paid_by_user_id":1,"created_at":"2026-10-27T12:00:00Z",
+                   "splits":[{"user_id":1,"share_amount_cents":501},{"user_id":2,"share_amount_cents":500}]}],
+         "page":1,"page_size":100}
+        """.utf8)
+        let page = try APIClient.decode(APIPage<APIExpense>.self, status: 200, data: body)
+        #expect(page.items.first?.splits.count == 2)
+        #expect(page.items.first?.createdAt.backendDate != nil)
+    }
+
+    @Test func decodesBalancesFromTheDocumentedExample() throws {
+        let body = Data("""
+        {"group_id":7,"items":[{"user_id":1,"username":"payer","name":"Payer","paid_cents":100,"share_cents":34,
+         "settlements_received_cents":33,"settlements_sent_cents":0,"net_cents":33}]}
+        """.utf8)
+        let balances = try APIClient.decode(APIBalances.self, status: 200, data: body)
+        #expect(balances.items.first?.netCents == 33)
+    }
+
+    @Test func expenseAndSettlementSendExactlyTheAcceptedFields() throws {
+        let splits = [APIExpenseSplit(userId: 1, shareAmountCents: 100)]
+        let expense = try json(JSONEncoder().encode(ExpenseCreateRequest(
+            title: "Lunch", amountCents: 100, paidByUserId: 1, splits: splits)))
+        #expect(Set(expense.keys) == ["title", "amount_cents", "paid_by_user_id", "splits"])
+        let split = try #require((expense["splits"] as? [[String: Any]])?.first)
+        #expect(Set(split.keys) == ["user_id", "share_amount_cents"])
+
+        let settlement = try json(JSONEncoder().encode(SettlementCreateRequest(fromUserId: 2, toUserId: 1, amountCents: 33)))
+        #expect(Set(settlement.keys) == ["from_user_id", "to_user_id", "amount_cents"])
+    }
+
+    @Test func memberLookupSendsExactlyOneIdentifier() throws {
+        #expect(Set(try json(JSONEncoder().encode(MemberLookupRequest(email: "a@b.co"))).keys) == ["email"])
+        #expect(Set(try json(JSONEncoder().encode(MemberLookupRequest(username: "a_b"))).keys) == ["username"])
+    }
+
+    @Test(arguments: [("12.50", Int64(1250)), ("12.5", 1250), ("12", 1200), (".5", 50), ("0.01", 1),
+                      (" 3,25 ", 325), ("1234567.89", 123456789)])
+    func parsesAmounts(text: String, cents: Int64) {
+        #expect(Money.cents(from: text) == cents)
+    }
+
+    @Test(arguments: ["", ".", "0", "0.00", "-5", "1.234", "1.2.3", "abc", "1e3", "٣", "99999999999999999999"])
+    func rejectsInvalidAmounts(text: String) {
+        #expect(Money.cents(from: text) == nil)
+    }
+
+    @Test func equalSplitsAddUpExactly() {
+        let splits = Money.equalSplits(amountCents: 1000, userIds: [1, 2, 3])
+        #expect(splits.map(\.shareAmountCents) == [334, 333, 333])
+        #expect(splits.map(\.userId) == [1, 2, 3])
+    }
+
+    @Test func equalSplitsRefuseZeroShares() {
+        #expect(Money.equalSplits(amountCents: 2, userIds: [1, 2, 3]).isEmpty)
+        #expect(Money.equalSplits(amountCents: 100, userIds: []).isEmpty)
+    }
+
+    @Test func formatsAmountFieldText() {
+        #expect(Money.text(1250) == "12.50")
+        #expect(Money.text(5) == "0.05")
+    }
+
+    @Test func multipartBodyHasTheSingleFilePartTheServerExpects() throws {
+        let file = ReceiptFile(filename: "lunch.png", contentType: "image/png", data: Data("PNG".utf8))
+        let text = try #require(String(data: APIClient.multipartBody(file, boundary: "B"), encoding: .utf8))
+        #expect(text == "--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"lunch.png\"\r\n"
+                + "Content-Type: image/png\r\n\r\nPNG\r\n--B--\r\n")
+    }
+}
+
+/// Runs the app's real client against the live backend (backend/scripts/run_local.sh).
+/// Covers receipts in particular, which the UI tests can't reach through the system pickers.
+final class LiveBackendTests: XCTestCase {
+    private func account(_ api: APIClient, _ name: String) async throws -> AuthSession {
+        let suffix = UUID().uuidString.prefix(8).lowercased()
+        return try await api.register(name: name, email: "\(name)\(suffix)@example.com".lowercased(),
+                                      password: "correct horse battery", username: "\(name)_\(suffix)".lowercased())
+    }
+
+    @MainActor
+    func testGroupExpenseReceiptBalanceAndSettlement() async throws {
+        let api = APIClient()
+        do {
+            _ = try await api.login(email: "nobody@example.com", password: "not a real password")
+        } catch APIError.unreachable {
+            throw XCTSkip("MoneyMate backend is not running on 127.0.0.1:8080")
+        } catch {}
+
+        let payer = try await account(api, "Payer")
+        let friend = try await account(api, "Friend")
+
+        // Only people added to the group can see it.
+        let group = try await api.createGroup(token: payer.token, name: "Live test")
+        _ = try await api.addMember(token: payer.token, groupId: group.id,
+                                    lookup: MemberLookupRequest(username: friend.user.username))
+        let detail = try await api.group(token: friend.token, id: group.id)
+        XCTAssertEqual(Set(detail.members.map(\.id)), [payer.user.id, friend.user.id])
+        let friendsGroups = try await api.groups(token: friend.token)
+        XCTAssertTrue(friendsGroups.contains { $0.id == group.id })
+
+        // An odd amount still splits exactly.
+        let splits = Money.equalSplits(amountCents: 1001, userIds: [payer.user.id, friend.user.id])
+        let expense = try await api.createExpense(token: payer.token, groupId: group.id, expense: ExpenseCreateRequest(
+            title: "Lunch", description: "Tacos", amountCents: 1001, paidByUserId: payer.user.id, splits: splits))
+        let expenses = try await api.expenses(token: friend.token, groupId: group.id)
+        XCTAssertEqual(expenses, [expense])
+
+        var balances = try await api.balances(token: payer.token, groupId: group.id).items
+        XCTAssertEqual(balances.first { $0.userId == payer.user.id }?.netCents, 500)
+        XCTAssertEqual(balances.first { $0.userId == friend.user.id }?.netCents, -500)
+
+        // No receipt yet, then one uploaded by the payer can be read back by the friend.
+        do {
+            _ = try await api.receipt(token: friend.token, groupId: group.id, expenseId: expense.id)
+            XCTFail("Expected no receipt")
+        } catch APIError.server(404, "receipt_not_found", _) {}
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + Data(repeating: 7, count: 2048)
+        let uploaded = try await api.uploadReceipt(
+            token: payer.token, groupId: group.id, expenseId: expense.id,
+            file: ReceiptFile(filename: "lunch.png", contentType: "image/png", data: png))
+        XCTAssertEqual(uploaded.sizeBytes, png.count)
+        let downloaded = try await api.receipt(token: friend.token, groupId: group.id, expenseId: expense.id)
+        XCTAssertEqual(downloaded.data, png)
+        XCTAssertEqual(downloaded.filename, "receipt-\(expense.id).png")
+
+        // A file that isn't what it claims is refused with the server's own code.
+        do {
+            _ = try await api.uploadReceipt(
+                token: payer.token, groupId: group.id, expenseId: expense.id,
+                file: ReceiptFile(filename: "fake.png", contentType: "image/png", data: Data("not a png".utf8)))
+            XCTFail("Expected the fake PNG to be rejected")
+        } catch APIError.server(400, "receipt_content_mismatch", _) {}
+
+        // Settling clears both sides.
+        _ = try await api.createSettlement(token: friend.token, groupId: group.id, settlement: SettlementCreateRequest(
+            fromUserId: friend.user.id, toUserId: payer.user.id, amountCents: 500))
+        balances = try await api.balances(token: payer.token, groupId: group.id).items
+        XCTAssertEqual(balances.map(\.netCents), [0, 0])
+    }
+}
+
+@MainActor
+struct PersonalExpenseTests {
+    /// Fixed calendar so results don't depend on the machine's time zone.
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Toronto")!
+        return calendar
+    }()
+
+    private func expense(_ id: Int64, _ title: String, _ category: String, _ cents: Int64,
+                         _ date: String, type: EntryType = .expense) -> APIPersonalExpense {
+        APIPersonalExpense(id: id, title: title, category: category, amountCents: cents,
+                           date: date, createdAt: "2026-11-05T12:00:00Z", type: type.rawValue)
+    }
+
+    @Test func decodesTheDocumentedListPage() throws {
+        let body = Data("""
+        {"items":[{"id":4,"type":"expense","title":"Lunch","category":"dining","amount_cents":1200,
+                   "date":"2026-11-05","created_at":"2026-11-05T17:02:11Z"}],"page":1,"page_size":100}
+        """.utf8)
+        let page = try APIClient.decode(APIPage<APIPersonalExpense>.self, status: 200, data: body)
+        #expect(page.items == [expense(4, "Lunch", "dining", 1200, "2026-11-05")
+            .withCreatedAt("2026-11-05T17:02:11Z")])
+    }
+
+    @Test func requestSendsExactlyTheAcceptedFields() throws {
+        let data = try JSONEncoder().encode(PersonalExpenseRequest(
+            title: "Lunch", category: "dining", amountCents: 1200, date: "2026-11-05"))
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys) == ["title", "category", "amount_cents", "date", "type"])
+        #expect(object["type"] as? String == "expense")
+    }
+
+    @Test func calendarDaysRoundTripWithoutShifting() throws {
+        let date = try #require(CalendarDay.date(from: "2026-03-08", calendar: calendar))
+        #expect(CalendarDay.text(from: date, calendar: calendar) == "2026-03-08")
+        #expect(CalendarDay.date(from: "not a date", calendar: calendar) == nil)
+    }
+
+    @Test func spendingCategoriesMatchTheBackend() {
+        #expect(TransactionCategory.spending.map(\.rawValue) ==
+                ["housing", "groceries", "dining", "transportation", "entertainment",
+                 "shopping", "utilities", "travel", "other"])
+        #expect(TransactionCategory(serverName: "something-new") == .other)
+    }
+
+    @Test func groupsByMonthNewestFirstWithNegativeTotals() {
+        let sections = PersonalExpenseLedger.sections([
+            expense(1, "Rent", "housing", 90_000, "2026-10-01"),
+            expense(2, "Lunch", "dining", 1_200, "2026-11-05"),
+            expense(3, "Bus", "transportation", 300, "2026-11-05"),
+            expense(4, "Movie", "entertainment", 1_500, "2026-11-02"),
+        ], calendar: calendar)
+        #expect(sections.map(\.title) == ["November 2026", "October 2026"])
+        #expect(sections[0].transactions.map(\.merchant) == ["Bus", "Lunch", "Movie"])
+        #expect(sections[0].total == Decimal(string: "-30")!)
+        #expect(sections[1].transactions.map(\.expenseId) == [1])
+        #expect(sections[1].total == -900)
+    }
+
+    @Test func summaryComparesThisMonthWithLastMonth() throws {
+        let now = try #require(CalendarDay.date(from: "2026-11-15", calendar: calendar))
+        let summary = PersonalExpenseLedger.summary([
+            expense(1, "Groceries", "groceries", 10_000, "2026-10-10"),
+            expense(2, "Groceries", "groceries", 7_500, "2026-11-10"),
+            expense(3, "Old", "other", 2_500, "2026-08-01"),
+        ], now: now, calendar: calendar)
+        #expect(summary.totalIncome == 0)
+        #expect(summary.totalExpenses == 200)
+        #expect(summary.netBalance == -200)
+        #expect(abs(summary.netChange - 0.25) < 0.0001)  // spent 25% less than last month
+        #expect(PersonalExpenseLedger.summary([], now: now, calendar: calendar).netChange == 0)
+    }
+
+    @Test func filterAndSearchNarrowTheList() {
+        let expenses = [expense(1, "Lunch", "dining", 1_200, "2026-11-05"),
+                        expense(2, "Rent", "housing", 90_000, "2026-11-01")]
+        #expect(PersonalExpenseLedger.visible(expenses, filter: .all, search: " lun ").map(\.id) == [1])
+        #expect(PersonalExpenseLedger.visible(expenses, filter: .expenses, search: "HOUSING").map(\.id) == [2])
+        #expect(PersonalExpenseLedger.visible(expenses, filter: .income, search: "").isEmpty)
+    }
+
+    @Test func incomeIsPositiveAndFiltersSeparately() throws {
+        let now = try #require(CalendarDay.date(from: "2026-11-15", calendar: calendar))
+        let entries = [expense(1, "Lunch", "dining", 1_200, "2026-11-05"),
+                       expense(2, "Part-time job", "income", 50_000, "2026-11-01", type: .income)]
+        let summary = PersonalExpenseLedger.summary(entries, now: now, calendar: calendar)
+        #expect(summary.totalIncome == 500)
+        #expect(summary.totalExpenses == 12)
+        #expect(summary.netBalance == 488)
+        #expect(PersonalExpenseLedger.visible(entries, filter: .income, search: "").map(\.id) == [2])
+        #expect(PersonalExpenseLedger.visible(entries, filter: .expenses, search: "").map(\.id) == [1])
+        let rows = PersonalExpenseLedger.sections(entries, calendar: calendar)[0].transactions
+        #expect(rows.first { $0.expenseId == 2 }?.amount == 500)
+        #expect(rows.first { $0.expenseId == 1 }?.amount == -12)
+        #expect(EntryType.income.categories == [.income, .other])
+    }
+}
+
+private extension APIPersonalExpense {
+    func withCreatedAt(_ value: String) -> APIPersonalExpense {
+        APIPersonalExpense(id: id, title: title, category: category, amountCents: amountCents,
+                           date: date, createdAt: value, type: type)
     }
 }

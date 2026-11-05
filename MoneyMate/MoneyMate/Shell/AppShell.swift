@@ -13,6 +13,7 @@ struct AppShell: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(SessionStore.self) private var session
     @State private var selection: AppSection = .dashboard
+    @State private var dashboard: DashboardLoadState = .loading
 
     var body: some View {
         if horizontalSizeClass == .compact {
@@ -40,11 +41,26 @@ struct AppShell: View {
     @ViewBuilder
     private func page(for section: AppSection) -> some View {
         switch section {
-        case .dashboard: DashboardView(userName: firstName, onNavigate: { selection = $0 })
+        case .dashboard:
+            DashboardView(userName: firstName, state: dashboard,
+                          onNavigate: { selection = $0 }, onRefresh: { await loadDashboard() })
+                .task { await loadDashboard() }
         case .transactions: TransactionsView()
         case .budgets: BudgetsView()
+        case .groups: GroupsView()
         case .settings: SettingsView()
-        case .groups, .recurring, .reports: ComingSoonView(section: section)
+        case .recurring, .reports: ComingSoonView(section: section)
+        }
+    }
+
+    /// Shows an error state on failure rather than stale numbers.
+    private func loadDashboard() async {
+        do {
+            dashboard = .loaded(DashboardSummary(try await session.dashboard()))
+        } catch let error where error.isCancellation {
+            return
+        } catch {
+            dashboard = .failed(error.localizedDescription)
         }
     }
 

@@ -34,8 +34,11 @@ add_library(moneymate_core OBJECT
     src/GroupService.cc
     src/ExpenseRepository.cc
     src/ExpenseService.cc
+    src/PersonalExpenseRepository.cc
+    src/PersonalExpenseService.cc
     src/SettlementRepository.cc
     src/BalanceService.cc
+    src/DashboardService.cc
     src/SettlementService.cc
     src/ReceiptStorageService.cc
     src/AuthFilter.cc
@@ -43,7 +46,9 @@ add_library(moneymate_core OBJECT
     src/ProfileController.cc
     src/GroupController.cc
     src/ExpenseController.cc
+    src/PersonalExpenseController.cc
     src/BalanceController.cc
+    src/DashboardController.cc
     src/SettlementController.cc
     src/ReceiptController.cc
     src/HealthController.cc
@@ -75,6 +80,10 @@ if(BUILD_TESTING)
     target_link_libraries(balances_unit PRIVATE moneymate_core)
     add_executable(receipts_unit tests/receipts_test.cc)
     target_link_libraries(receipts_unit PRIVATE moneymate_core)
+    add_executable(dashboard_unit tests/dashboard_test.cc)
+    target_link_libraries(dashboard_unit PRIVATE moneymate_core)
+    add_executable(personal_expenses_unit tests/personal_expenses_test.cc)
+    target_link_libraries(personal_expenses_unit PRIVATE moneymate_core)
     add_test(NAME foundation_unit
         COMMAND foundation_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME groups_unit
@@ -85,6 +94,10 @@ if(BUILD_TESTING)
         COMMAND balances_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME receipts_unit
         COMMAND receipts_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME dashboard_unit
+        COMMAND dashboard_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME personal_expenses_unit
+        COMMAND personal_expenses_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME backend_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py
             $<TARGET_FILE:moneymate_server>)
@@ -102,5 +115,11 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME shared_expenses_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_expenses_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME dashboard_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dashboard_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME personal_expenses_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/personal_expenses_integration.py
             $<TARGET_FILE:moneymate_server>)
 endif()

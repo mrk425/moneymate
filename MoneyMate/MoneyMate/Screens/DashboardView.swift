@@ -7,7 +7,9 @@
 //  Dashboard screen: greeting, summary cards, monthly budget, spending by
 //  category, recent transactions, group balances, upcoming payments,
 //  income vs expenses, and key insights.
-//  UI only. All values are supplied pre-calculated (from the C++ core later).
+//  Total spending, remaining budget and group balances come from
+//  GET /api/v1/dashboard through AppShell (`state`). Everything else is still
+//  placeholder data, supplied pre-calculated (from the C++ core later).
 //  onNavigate is called by the "See all" buttons so AppShell can switch sections.
 //
 
@@ -16,20 +18,25 @@ import SwiftUI
 
 struct DashboardView: View {
     var userName: String? = nil
-    var overview: BudgetOverview = SampleData.budgetOverview
-    var totalIncome: Decimal = SampleData.transactionsSummary.totalIncome
+    var state: DashboardLoadState = .loaded(SampleData.dashboardSummary)
     var spending: [CategorySpending] = SampleData.spendingByCategory
     var recentTransactions: [TransactionItem] = Array((SampleData.transactionSections.first?.transactions ?? []).prefix(4))
-    var groupBalances: [GroupBalance] = SampleData.groupBalances
     var upcomingPayments: [UpcomingPayment] = SampleData.upcomingPayments
     var cashFlow: [MonthlyCashFlow] = SampleData.cashFlow
     var insights: [CategoryInsight] = SampleData.categoryInsights
     var onNavigate: (AppSection) -> Void = { _ in }
+    var onRefresh: () async -> Void = {}
+
+    private var summary: DashboardSummary? { state.summary }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 header
+
+                if case .failed(let message) = state {
+                    DashboardErrorBanner(message: message, onRetry: onRefresh)
+                }
 
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 16) { statCards }
@@ -38,11 +45,11 @@ struct DashboardView: View {
 
                 TwoColumns {
                     DashboardCard(title: "Monthly Budget") {
-                        MonthlyBudgetContent(overview: overview)
+                        monthlyBudget
                     }
                 } trailing: {
                     DashboardCard(title: "Spending by Category") {
-                        SpendingDonut(spending: spending, total: overview.spent)
+                        SpendingDonut(spending: spending, total: summary?.spent ?? 0)
                     }
                 }
 
@@ -52,7 +59,7 @@ struct DashboardView: View {
                     }
                 } trailing: {
                     DashboardCard(title: "Group Balances", onSeeAll: { onNavigate(.groups) }) {
-                        RowList(items: groupBalances) { GroupBalanceRow(balance: $0) }
+                        groupBalancesContent
                     }
                 }
 
@@ -76,6 +83,44 @@ struct DashboardView: View {
             .padding(28)
         }
         .scrollIndicators(.hidden)
+        .refreshable { await onRefresh() }
+    }
+
+    private static let placeholderValue = "—"
+
+    private var monthTitle: String {
+        summary?.monthTitle ?? Date.now.formatted(.dateTime.month(.wide).year())
+    }
+
+    @ViewBuilder
+    private var monthlyBudget: some View {
+        switch state {
+        case .loading:
+            LoadingRow()
+        case .failed:
+            CardMessage(text: "Couldn't load your budget.")
+        case .loaded(let summary):
+            if summary.budget == nil {
+                NoBudgetContent(onSetBudget: { onNavigate(.budgets) })
+            } else {
+                MonthlyBudgetContent(summary: summary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var groupBalancesContent: some View {
+        switch state {
+        case .loading:
+            LoadingRow()
+        case .failed:
+            CardMessage(text: "Couldn't load group balances.")
+        case .loaded(let summary):
+            if summary.groupBalances.isEmpty {
+                CardMessage(text: "You're not in any groups yet.")
+            }
+            RowList(items: summary.groupBalances) { GroupBalanceRow(balance: $0) }
+        }
     }
 
     private var header: some View {
@@ -83,11 +128,11 @@ struct DashboardView: View {
             HStack(alignment: .top) {
                 greeting
                 Spacer(minLength: 16)
-                DashboardMonthMenu(title: overview.monthTitle)
+                DashboardMonthMenu(title: monthTitle)
             }
             VStack(alignment: .leading, spacing: 16) {
                 greeting
-                DashboardMonthMenu(title: overview.monthTitle)
+                DashboardMonthMenu(title: monthTitle)
             }
         }
     }
@@ -114,12 +159,28 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var statCards: some View {
-        DashboardStatCard(icon: "wallet.bifold.fill", color: Theme.green,
-                          value: overview.remaining.currency(), label: "Remaining Budget")
+        remainingBudgetCard
         DashboardStatCard(icon: "creditcard.fill", color: Theme.purple,
-                          value: overview.spent.currency(), label: "Spent This Month")
+                          value: summary?.spent.currency() ?? Self.placeholderValue, label: "Spent This Month")
         DashboardStatCard(icon: "banknote.fill", color: Theme.orange,
-                          value: totalIncome.currency(), label: "Total Income")
+                          value: summary?.income.currency() ?? Self.placeholderValue, label: "Income This Month")
+    }
+
+    @ViewBuilder
+    private var remainingBudgetCard: some View {
+        if let summary, summary.budget == nil {
+            DashboardStatCard(icon: "wallet.bifold.fill", color: Theme.green,
+                              value: "No budget set", label: "Tap to set a budget",
+                              action: { onNavigate(.budgets) })
+        } else if let summary, let remaining = summary.remaining, summary.isOverBudget {
+            DashboardStatCard(icon: "exclamationmark.triangle.fill", color: Theme.red,
+                              value: remaining.magnitude.currency(), label: "Over Budget",
+                              valueColor: Theme.red)
+        } else {
+            DashboardStatCard(icon: "wallet.bifold.fill", color: Theme.green,
+                              value: summary?.remaining?.currency() ?? Self.placeholderValue,
+                              label: "Remaining Budget")
+        }
     }
 }
 
@@ -245,14 +306,25 @@ private struct DashboardStatCard: View {
     let color: Color
     let value: String
     let label: String
+    var valueColor: Color = Theme.navy
+    var action: (() -> Void)? = nil
 
     var body: some View {
+        if let action {
+            Button(action: action) { card }
+                .buttonStyle(.plain)
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         HStack(spacing: 14) {
             CategoryIcon(systemName: icon, color: color, size: 52)
             VStack(alignment: .leading, spacing: 2) {
                 Text(value)
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(Theme.navy)
+                    .foregroundStyle(valueColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Text(label)
@@ -271,15 +343,24 @@ private struct DashboardStatCard: View {
 // MARK: - Budget and spending
 
 private struct MonthlyBudgetContent: View {
-    let overview: BudgetOverview
+    let summary: DashboardSummary
+
+    private var barColor: Color { summary.isOverBudget ? Theme.red : Theme.teal }
+
+    private var footnote: String {
+        guard let remaining = summary.remaining else { return "" }
+        return summary.isOverBudget
+            ? "\(remaining.magnitude.currency()) over budget this month"
+            : "\(remaining.currency()) left this month"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(overview.spent.currency())
+                Text(summary.spent.currency())
                     .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(Theme.navy)
-                Text("/ \(overview.limit.currency())")
+                Text("/ \((summary.budget ?? 0).currency())")
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(Theme.secondaryText)
             }
@@ -287,16 +368,76 @@ private struct MonthlyBudgetContent: View {
             .minimumScaleFactor(0.7)
 
             HStack(spacing: 12) {
-                ProgressBar(progress: overview.progress, color: Theme.teal, height: 12)
-                Text(overview.progress.formatted(.percent.precision(.fractionLength(0))))
+                ProgressBar(progress: summary.progress, color: barColor, height: 12)
+                Text(summary.progress.formatted(.percent.precision(.fractionLength(0))))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.navy)
             }
 
-            Text("\(overview.remaining.currency()) left this month")
+            Text(footnote)
+                .font(.system(size: 13))
+                .foregroundStyle(summary.isOverBudget ? Theme.red : Theme.secondaryText)
+        }
+    }
+}
+
+private struct NoBudgetContent: View {
+    let onSetBudget: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("No budget set")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Theme.navy)
+            Text("Set a monthly budget to see how much you have left.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.secondaryText)
+            Button("Set a budget", action: onSetBudget)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .buttonStyle(.plain)
         }
+    }
+}
+
+// MARK: - Loading and errors
+
+private struct LoadingRow: View {
+    var body: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct CardMessage: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 14))
+            .foregroundStyle(Theme.secondaryText)
+    }
+}
+
+private struct DashboardErrorBanner: View {
+    let message: String
+    let onRetry: () async -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Theme.red)
+            Text(message)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.navy)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Retry") { Task { await onRetry() } }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .buttonStyle(.plain)
+        }
+        .cardStyle()
     }
 }
 
@@ -501,6 +642,23 @@ private struct CashFlowChart: View {
 
 #Preview {
     DashboardView()
+        .background(Theme.background)
+}
+
+#Preview("No budget") {
+    DashboardView(state: .loaded(DashboardSummary(monthTitle: "November 2026", spent: 145, income: 900, budget: nil,
+                                                  remaining: nil, groupBalances: [])))
+        .background(Theme.background)
+}
+
+#Preview("Over budget") {
+    DashboardView(state: .loaded(DashboardSummary(monthTitle: "November 2026", spent: 845, income: 900, budget: 750,
+                                                  remaining: -95, groupBalances: SampleData.groupBalances)))
+        .background(Theme.background)
+}
+
+#Preview("Error") {
+    DashboardView(state: .failed("Can't reach the MoneyMate server at http://127.0.0.1:8080."))
         .background(Theme.background)
 }
 
