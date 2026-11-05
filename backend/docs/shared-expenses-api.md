@@ -91,6 +91,29 @@ All three fields are required. Any other field is rejected.
 | 422 | `to_user_not_group_member` | Recipient is not in the group |
 | 422 | `sender_mismatch` | Requester is not `from_user_id` |
 
+# Shared Expenses API — Editing Expenses
+
+## PUT /api/v1/groups/{group_id}/expenses/{expense_id}
+
+Replaces an expense's title, description, amount, and splits. The body is exactly the same as
+`POST /api/v1/groups/{group_id}/expenses`, and it is checked by the same rules. Only the member
+who paid can edit, and `paid_by_user_id` must stay the requester. The receipt and `created_at`
+do not change. Balances are calculated from expenses, so they reflect the edit right away.
+
+**200 OK**: the updated expense, in the same shape the create route returns.
+
+| Status | Code | When |
+|---:|---|---|
+| 400 | `invalid_json` / `invalid_title` / `invalid_description` / `invalid_money` / `invalid_splits` / `invalid_user_id` | Body fails the create validation |
+| 401 | `missing_token` / `invalid_token` | No or bad bearer token |
+| 403 | `not_group_member` | Requester is not in the group |
+| 403 | `not_expense_payer` | Requester did not pay for this expense |
+| 404 | `group_not_found` | Group does not exist |
+| 404 | `expense_not_found` | Expense does not exist **in this group** |
+| 422 | `split_total_mismatch` / `duplicate_split_participant` | Splits are inconsistent |
+| 422 | `payer_mismatch` | `paid_by_user_id` is not the requester |
+| 422 | `participant_not_group_member` | A split participant is no longer in the group |
+
 # Shared Expenses API — Receipts
 
 Any member of the group can upload or download the receipt for an expense in that group.

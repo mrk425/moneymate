@@ -127,6 +127,12 @@ final class SessionStore {
         }
     }
 
+    func updateExpense(groupId: Int64, expenseId: Int64, expense: ExpenseCreateRequest) async throws {
+        _ = try await authorized { api, token in
+            try await api.updateExpense(token: token, groupId: groupId, expenseId: expenseId, expense: expense)
+        }
+    }
+
     func balances(groupId: Int64) async throws -> [APIBalance] {
         try await authorized { api, token in try await api.balances(token: token, groupId: groupId).items }
     }

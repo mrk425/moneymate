@@ -213,6 +213,46 @@ def run(server):
             assert private_expense["id"] not in [item["id"] for item in capped["items"]]
             expect_error(request(base, "GET", route + "?page=0", token=payer_token),
                          400, "invalid_pagination")
+
+            # Editing: only the payer may replace an expense, and balances follow the new values.
+            edit_route = f"{route}/{uneven['id']}"
+            fixed_body = expense(
+                "Dinner (fixed)", 160, payer_id,
+                [(alpha_id, 60), (payer_id, 40), (beta_id, 60)], "corrected total",
+            )
+            expect_error(request(base, "PUT", edit_route, fixed_body), 401, "missing_token")
+            expect_error(request(base, "PUT", edit_route, fixed_body, outsider_token),
+                         403, "not_group_member")
+            expect_error(request(base, "PUT", edit_route,
+                                 expense("Mine", 160, alpha_id, [(alpha_id, 160)]), alpha["token"]),
+                         403, "not_expense_payer")
+            expect_error(request(base, "PUT", f"{route}/999999", fixed_body, payer_token),
+                         404, "expense_not_found")
+            expect_error(request(base, "PUT", f"{route}/{private_expense['id']}", fixed_body,
+                                 payer_token), 404, "expense_not_found")
+            expect_error(request(base, "PUT", edit_route, raw_body=b"not json", token=payer_token),
+                         400, "invalid_json")
+            expect_error(request(base, "PUT", edit_route,
+                                 expense("Dinner", 160, payer_id, [(alpha_id, 100)]), payer_token),
+                         422, "split_total_mismatch")
+
+            status, fixed = request(base, "PUT", edit_route, fixed_body, payer_token)
+            assert status == 200, (status, fixed)
+            assert fixed["id"] == uneven["id"] and fixed["created_at"] == uneven["created_at"], fixed
+            assert fixed["title"] == "Dinner (fixed)" and fixed["amount_cents"] == 160, fixed
+            assert fixed["description"] == "corrected total", fixed
+            assert [(s["user_id"], s["share_amount_cents"]) for s in fixed["splits"]] == sorted(
+                [(payer_id, 40), (alpha_id, 60), (beta_id, 60)]
+            ), fixed
+            status, listed = request(base, "GET", route, token=payer_token)
+            assert status == 200 and fixed in listed["items"], listed
+
+            status, balances = request(base, "GET", f"/api/v1/groups/{group['id']}/balances",
+                                       token=payer_token)
+            assert status == 200, (status, balances)
+            net = {item["user_id"]: item["net_cents"] for item in balances["items"]}
+            # Payer paid 160 + 200 and owes 40; alpha and beta each owe 60 + 100.
+            assert net == {payer_id: 320, alpha_id: -160, beta_id: -160}, net
         finally:
             process.terminate()
             process.wait(timeout=5)

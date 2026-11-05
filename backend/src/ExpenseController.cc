@@ -96,4 +96,28 @@ namespace moneymate
         }
     }
 
+    void ExpenseController::update(const drogon::HttpRequestPtr &request,
+                                   std::function<void(const drogon::HttpResponsePtr &)> &&callback,
+                                   std::int64_t group_id,
+                                   std::int64_t expense_id)
+    {
+        try
+        {
+            const auto json = request->getJsonObject();
+            if (!json)
+                throw DomainError(drogon::k400BadRequest, "invalid_json", "Expected a JSON object");
+            // An edit replaces the whole expense, so it accepts exactly the same body as create.
+            callback(jsonResponse(ExpenseService().update(requesterId(request), group_id, expense_id,
+                                                          validateExpenseCreate(*json))));
+        }
+        catch (const DomainError &error)
+        {
+            callback(errorResponse(error));
+        }
+        catch (const std::exception &)
+        {
+            callback(internalErrorResponse());
+        }
+    }
+
 } // namespace moneymate
