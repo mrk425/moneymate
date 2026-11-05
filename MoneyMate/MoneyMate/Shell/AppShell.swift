@@ -14,6 +14,8 @@ struct AppShell: View {
     @Environment(SessionStore.self) private var session
     @State private var selection: AppSection = .dashboard
     @State private var dashboard: DashboardLoadState = .loading
+    @State private var derived = DashboardInsights()
+    @State private var selectedMonth = DashboardAnalytics.currentMonth()
 
     var body: some View {
         if horizontalSizeClass == .compact {
@@ -42,9 +44,14 @@ struct AppShell: View {
     private func page(for section: AppSection) -> some View {
         switch section {
         case .dashboard:
-            DashboardView(userName: firstName, state: dashboard,
-                          onNavigate: { selection = $0 }, onRefresh: { await loadDashboard() })
-                .task { await loadDashboard() }
+            DashboardView(userName: firstName,
+                          state: dashboard,
+                          derived: derived,
+                          selectedMonth: selectedMonth,
+                          onSelectMonth: { selectedMonth = $0 },
+                          onNavigate: { selection = $0 },
+                          onRefresh: { await loadDashboard() })
+                .task(id: selectedMonth) { await loadDashboard() }
         case .transactions: TransactionsView()
         case .budgets: BudgetsView()
         case .groups: GroupsView()
@@ -53,14 +60,20 @@ struct AppShell: View {
         }
     }
 
-    /// Shows an error state on failure rather than stale numbers.
+    /// Loads the selected month's summary and the entries the rest of the screen is
+    /// derived from, in parallel. Shows an error state on failure rather than stale numbers.
     private func loadDashboard() async {
+        async let summary = session.dashboard(month: selectedMonth)
+        async let entries = session.personalExpenses()
         do {
-            dashboard = .loaded(DashboardSummary(try await session.dashboard()))
+            let (api, expenses) = try await (summary, entries)
+            dashboard = .loaded(DashboardSummary(api))
+            derived = DashboardAnalytics.make(from: expenses, month: selectedMonth)
         } catch let error where error.isCancellation {
             return
         } catch {
             dashboard = .failed(error.localizedDescription)
+            derived = DashboardInsights()
         }
     }
 
