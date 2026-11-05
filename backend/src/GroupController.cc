@@ -132,4 +132,45 @@ namespace moneymate
         }
     }
 
+    void GroupController::rename(const drogon::HttpRequestPtr &request,
+                                 std::function<void(const drogon::HttpResponsePtr &)> &&callback,
+                                 std::int64_t group_id)
+    {
+        try
+        {
+            const auto json = request->getJsonObject();
+            if (!json)
+                throw DomainError(drogon::k400BadRequest, "invalid_json", "Expected a JSON object");
+            // The body has the same shape and rules as creating a group: {"name": "..."}.
+            callback(jsonResponse(GroupService().rename(requesterId(request), group_id,
+                                                        validateGroupCreate(*json))));
+        }
+        catch (const DomainError &error)
+        {
+            callback(errorResponse(error));
+        }
+        catch (const std::exception &)
+        {
+            callback(internalErrorResponse());
+        }
+    }
+
+    void GroupController::leave(const drogon::HttpRequestPtr &request,
+                                std::function<void(const drogon::HttpResponsePtr &)> &&callback,
+                                std::int64_t group_id)
+    {
+        try
+        {
+            callback(jsonResponse(GroupService().leave(requesterId(request), group_id)));
+        }
+        catch (const DomainError &error)
+        {
+            callback(errorResponse(error));
+        }
+        catch (const std::exception &)
+        {
+            callback(internalErrorResponse());
+        }
+    }
+
 } // namespace moneymate

@@ -18,6 +18,12 @@ class GroupService {
     Json::Value addMember(std::int64_t requester_user_id,
                           std::int64_t group_id,
                           const MemberLookupInput& input) const;
+    // Any member may rename the group.
+    Json::Value rename(std::int64_t requester_user_id,
+                       std::int64_t group_id,
+                       const GroupCreateInput& input) const;
+    // The requester leaves the group; see GroupRepository::leave for the rules.
+    Json::Value leave(std::int64_t requester_user_id, std::int64_t group_id) const;
 };
 
 }  // namespace moneymate
