@@ -417,3 +417,127 @@ private extension APIPersonalExpense {
                            date: date, createdAt: value, type: type)
     }
 }
+
+// MARK: - Dashboard
+
+/// Covers the parts of the dashboard the backend does not pre-calculate.
+/// GET /api/v1/dashboard is already checked by the contract tests above; these
+/// check what DashboardAnalytics works out from the entry list.
+@MainActor
+struct DashboardAnalyticsTests {
+    /// Fixed calendar so results don't depend on the machine's time zone.
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Toronto")!
+        return calendar
+    }()
+
+    private func expense(_ id: Int64, _ title: String, _ category: String, _ cents: Int64,
+                         _ date: String, type: EntryType = .expense) -> APIPersonalExpense {
+        APIPersonalExpense(id: id, title: title, category: category, amountCents: cents,
+                           date: date, createdAt: "2026-11-05T12:00:00Z", type: type.rawValue)
+    }
+
+    @Test func monthKeysComeOffTheDateString() {
+        #expect(DashboardAnalytics.month(of: expense(1, "Rent", "housing", 1, "2026-11-05")) == "2026-11")
+        #expect(DashboardAnalytics.month(of: expense(1, "Bad", "housing", 1, "26-1-5")) == nil)
+    }
+
+    @Test func availableMonthsAreNewestFirstAndIncludeTheOneBeingViewed() {
+        let months = DashboardAnalytics.availableMonths([
+            expense(1, "Rent", "housing", 90_000, "2026-10-01"),
+            expense(2, "Lunch", "dining", 1_200, "2026-11-05"),
+            expense(3, "Bus", "transportation", 300, "2026-11-20"),
+        ], including: "2026-12")
+        #expect(months == ["2026-12", "2026-11", "2026-10"])
+    }
+
+    @Test func categorySharesCoverOnlyTheMonthsSpending() {
+        let shares = DashboardAnalytics.spendingByCategory([
+            expense(1, "Rent", "housing", 90_000, "2026-11-01"),
+            expense(2, "Groceries", "groceries", 30_000, "2026-11-10"),
+            expense(3, "Part-time job", "income", 50_000, "2026-11-01", type: .income),
+            expense(4, "Old lunch", "dining", 1_200, "2026-10-05"),
+        ], month: "2026-11")
+        #expect(shares.map(\.category) == [.housing, .groceries])
+        #expect(abs(shares[0].share - 0.75) < 0.0001)
+        #expect(abs(shares[1].share - 0.25) < 0.0001)
+        #expect(abs(shares.reduce(0) { $0 + $1.share } - 1) < 0.0001)
+    }
+
+    @Test func smallCategoriesRollIntoOtherAndOtherComesLast() {
+        let shares = DashboardAnalytics.spendingByCategory([
+            expense(1, "a", "housing", 7_000, "2026-11-01"),
+            expense(2, "b", "groceries", 6_000, "2026-11-01"),
+            expense(3, "c", "dining", 5_000, "2026-11-01"),
+            expense(4, "d", "transportation", 4_000, "2026-11-01"),
+            expense(5, "e", "entertainment", 3_000, "2026-11-01"),
+            expense(6, "f", "shopping", 2_000, "2026-11-01"),
+            expense(7, "g", "utilities", 1_000, "2026-11-01"),
+            expense(8, "h", "other", 500, "2026-11-01"),
+        ], month: "2026-11")
+        #expect(shares.map(\.category) == [.housing, .groceries, .dining, .transportation, .entertainment, .other])
+        // 2_000 + 1_000 + 500 of 28_500.
+        #expect(abs(shares.last!.share - 3_500.0 / 28_500.0) < 0.0001)
+        #expect(abs(shares.reduce(0) { $0 + $1.share } - 1) < 0.0001)
+    }
+
+    @Test func noSpendingGivesNoSlices() {
+        #expect(DashboardAnalytics.spendingByCategory([], month: "2026-11").isEmpty)
+        #expect(DashboardAnalytics.spendingByCategory([
+            expense(1, "Part-time job", "income", 50_000, "2026-11-01", type: .income),
+        ], month: "2026-11").isEmpty)
+    }
+
+    @Test func recentEntriesAreNewestFirst() {
+        let rows = DashboardAnalytics.recentEntries([
+            expense(1, "Rent", "housing", 90_000, "2026-10-01"),
+            expense(2, "Lunch", "dining", 1_200, "2026-11-05"),
+            expense(3, "Bus", "transportation", 300, "2026-11-05"),
+            expense(4, "Movie", "entertainment", 1_500, "2026-11-02"),
+        ], limit: 2, calendar: calendar)
+        #expect(rows.map(\.merchant) == ["Bus", "Lunch"])
+        #expect(rows[0].amount == -3)
+    }
+
+    @Test func cashFlowKeepsEmptyMonthsAsZeroes() {
+        let points = DashboardAnalytics.cashFlow([
+            expense(1, "Part-time job", "income", 50_000, "2026-11-01", type: .income),
+            expense(2, "Rent", "housing", 90_000, "2026-10-01"),
+        ], endingAt: "2026-11", months: 3, calendar: calendar)
+        #expect(points.count == 3)
+        #expect(points.map(\.month) == ["Sep", "Oct", "Nov"])
+        #expect(points[0].income == 0 && points[0].expenses == 0)
+        #expect(points[1].expenses == 900)
+        #expect(points[2].income == 500)
+    }
+
+    @Test func insightsRankTheBiggestMoversAndReadDropsAsGood() {
+        let insights = DashboardAnalytics.insights([
+            expense(1, "Groceries", "groceries", 10_000, "2026-10-10"),
+            expense(2, "Dining", "dining", 2_000, "2026-10-12"),
+            expense(3, "Groceries", "groceries", 7_500, "2026-11-10"),
+            expense(4, "Dining", "dining", 4_000, "2026-11-12"),
+        ], month: "2026-11", calendar: calendar)
+        #expect(insights.map(\.category) == [.dining, .groceries])
+        #expect(insights[0].isPositive == false)
+        #expect(insights[0].headline.contains("100"))
+        #expect(insights[1].isPositive)
+        #expect(insights[1].headline.contains("25"))
+    }
+
+    @Test func insightsNeedAMonthToCompareAgainst() {
+        #expect(DashboardAnalytics.insights([
+            expense(1, "Groceries", "groceries", 7_500, "2026-11-10"),
+        ], month: "2026-11", calendar: calendar).isEmpty)
+    }
+
+    @Test func anEmptyLedgerStillOffersTheMonthBeingViewed() {
+        let derived = DashboardAnalytics.make(from: [], month: "2026-11", calendar: calendar)
+        #expect(derived.spending.isEmpty)
+        #expect(derived.recent.isEmpty)
+        #expect(derived.insights.isEmpty)
+        #expect(derived.months == ["2026-11"])
+        #expect(derived.cashFlow.allSatisfy { $0.income == 0 && $0.expenses == 0 })
+    }
+}

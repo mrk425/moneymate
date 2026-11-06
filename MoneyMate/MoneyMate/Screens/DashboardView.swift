@@ -5,12 +5,13 @@
 //  Created by Yazan Shehada on 08/10/2026.
 //
 //  Dashboard screen: greeting, summary cards, monthly budget, spending by
-//  category, recent transactions, group balances, upcoming payments,
-//  income vs expenses, and key insights.
-//  Total spending, remaining budget and group balances come from
-//  GET /api/v1/dashboard through AppShell (`state`). Everything else is still
-//  placeholder data, supplied pre-calculated (from the C++ core later).
+//  category, recent transactions, group balances, income vs expenses and key
+//  insights.
+//  The headline numbers and group balances come from GET /api/v1/dashboard;
+//  the rest is derived from the user's entries in DashboardAnalytics. Both are
+//  loaded by AppShell and handed down. No placeholder data is shown.
 //  onNavigate is called by the "See all" buttons so AppShell can switch sections.
+//  onSelectMonth is called by the month picker so AppShell can reload.
 //
 
 import Charts
@@ -18,12 +19,10 @@ import SwiftUI
 
 struct DashboardView: View {
     var userName: String? = nil
-    var state: DashboardLoadState = .loaded(SampleData.dashboardSummary)
-    var spending: [CategorySpending] = SampleData.spendingByCategory
-    var recentTransactions: [TransactionItem] = Array((SampleData.transactionSections.first?.transactions ?? []).prefix(4))
-    var upcomingPayments: [UpcomingPayment] = SampleData.upcomingPayments
-    var cashFlow: [MonthlyCashFlow] = SampleData.cashFlow
-    var insights: [CategoryInsight] = SampleData.categoryInsights
+    var state: DashboardLoadState = .loading
+    var derived = DashboardInsights()
+    var selectedMonth: String = DashboardAnalytics.currentMonth()
+    var onSelectMonth: (String) -> Void = { _ in }
     var onNavigate: (AppSection) -> Void = { _ in }
     var onRefresh: () async -> Void = {}
 
@@ -49,13 +48,17 @@ struct DashboardView: View {
                     }
                 } trailing: {
                     DashboardCard(title: "Spending by Category") {
-                        SpendingDonut(spending: spending, total: summary?.spent ?? 0)
+                        spendingContent
                     }
                 }
 
                 TwoColumns {
                     DashboardCard(title: "Recent Transactions", onSeeAll: { onNavigate(.transactions) }) {
-                        RowList(items: recentTransactions) { RecentTransactionRow(transaction: $0) }
+                        if derived.recent.isEmpty {
+                            CardMessage(text: "No entries yet. Add one from Transactions.")
+                        } else {
+                            RowList(items: derived.recent) { RecentTransactionRow(transaction: $0) }
+                        }
                     }
                 } trailing: {
                     DashboardCard(title: "Group Balances", onSeeAll: { onNavigate(.groups) }) {
@@ -64,17 +67,20 @@ struct DashboardView: View {
                 }
 
                 TwoColumns {
-                    DashboardCard(title: "Upcoming Payments", onSeeAll: { onNavigate(.recurring) }) {
-                        RowList(items: upcomingPayments) { UpcomingPaymentRow(payment: $0) }
+                    DashboardCard(title: "Monthly Income vs Expenses") {
+                        if derived.cashFlow.isEmpty {
+                            CardMessage(text: "Nothing to chart yet.")
+                        } else {
+                            CashFlowChart(points: derived.cashFlow)
+                        }
                     }
                 } trailing: {
-                    VStack(spacing: 24) {
-                        DashboardCard(title: "Monthly Income vs Expenses") {
-                            CashFlowChart(points: cashFlow)
-                        }
-                        DashboardCard(title: "Key Insights", onSeeAll: { onNavigate(.reports) }) {
+                    DashboardCard(title: "Key Insights", onSeeAll: { onNavigate(.reports) }) {
+                        if derived.insights.isEmpty {
+                            CardMessage(text: "Insights appear once you have two months of entries.")
+                        } else {
                             VStack(alignment: .leading, spacing: 14) {
-                                ForEach(insights) { KeyInsightRow(insight: $0) }
+                                ForEach(derived.insights) { KeyInsightRow(insight: $0) }
                             }
                         }
                     }
@@ -89,7 +95,7 @@ struct DashboardView: View {
     private static let placeholderValue = "—"
 
     private var monthTitle: String {
-        summary?.monthTitle ?? Date.now.formatted(.dateTime.month(.wide).year())
+        summary?.monthTitle ?? DashboardSummary.monthTitle(selectedMonth)
     }
 
     @ViewBuilder
@@ -100,10 +106,31 @@ struct DashboardView: View {
         case .failed:
             CardMessage(text: "Couldn't load your budget.")
         case .loaded(let summary):
-            if summary.budget == nil {
-                NoBudgetContent(onSetBudget: { onNavigate(.budgets) })
+            VStack(alignment: .leading, spacing: 14) {
+                if summary.budget == nil {
+                    NoBudgetContent(onSetBudget: { onNavigate(.budgets) })
+                } else {
+                    MonthlyBudgetContent(summary: summary)
+                }
+                if summary.hasGroupSpending {
+                    SpendingSplitRow(summary: summary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var spendingContent: some View {
+        switch state {
+        case .loading:
+            LoadingRow()
+        case .failed:
+            CardMessage(text: "Couldn't load your spending.")
+        case .loaded(let summary):
+            if derived.spending.isEmpty {
+                CardMessage(text: "No spending recorded for \(summary.monthTitle).")
             } else {
-                MonthlyBudgetContent(summary: summary)
+                SpendingDonut(spending: derived.spending, total: summary.personalSpent)
             }
         }
     }
@@ -118,8 +145,9 @@ struct DashboardView: View {
         case .loaded(let summary):
             if summary.groupBalances.isEmpty {
                 CardMessage(text: "You're not in any groups yet.")
+            } else {
+                RowList(items: summary.groupBalances) { GroupBalanceRow(balance: $0) }
             }
-            RowList(items: summary.groupBalances) { GroupBalanceRow(balance: $0) }
         }
     }
 
@@ -128,13 +156,20 @@ struct DashboardView: View {
             HStack(alignment: .top) {
                 greeting
                 Spacer(minLength: 16)
-                DashboardMonthMenu(title: monthTitle)
+                monthMenu
             }
             VStack(alignment: .leading, spacing: 16) {
                 greeting
-                DashboardMonthMenu(title: monthTitle)
+                monthMenu
             }
         }
+    }
+
+    private var monthMenu: some View {
+        DashboardMonthMenu(title: monthTitle,
+                           months: derived.months.isEmpty ? [selectedMonth] : derived.months,
+                           selected: selectedMonth,
+                           onSelect: onSelectMonth)
     }
 
     private var greeting: some View {
@@ -275,13 +310,26 @@ private struct RowList<Item: Identifiable, Row: View>: View {
 
 // MARK: - Header and summary
 
+/// Lists every month the user has entries in. Picking one reloads the dashboard.
 private struct DashboardMonthMenu: View {
     let title: String
+    let months: [String]
+    let selected: String
+    let onSelect: (String) -> Void
 
     var body: some View {
         Menu {
-            // TODO: Populate with available months from the core.
-            Button(title) {}
+            ForEach(months, id: \.self) { month in
+                Button {
+                    onSelect(month)
+                } label: {
+                    if month == selected {
+                        Label(DashboardSummary.monthTitle(month), systemImage: "checkmark")
+                    } else {
+                        Text(DashboardSummary.monthTitle(month))
+                    }
+                }
+            }
         } label: {
             HStack(spacing: 8) {
                 Text(title)
@@ -381,6 +429,40 @@ private struct MonthlyBudgetContent: View {
     }
 }
 
+/// How much of the month's spending is the user's own entries and how much is
+/// their share of group expenses. Both come from GET /api/v1/dashboard.
+private struct SpendingSplitRow: View {
+    let summary: DashboardSummary
+
+    var body: some View {
+        HStack(spacing: 16) {
+            part(label: "Your entries", amount: summary.personalSpent, color: Theme.purple)
+            Divider().frame(height: 28).overlay(Theme.border)
+            part(label: "Your group share", amount: summary.groupShare, color: Theme.orange)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func part(label: String, amount: Decimal, color: Color) -> some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(color)
+                .frame(width: 9, height: 9)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(amount.currency())
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.navy)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(label)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
 private struct NoBudgetContent: View {
     let onSetBudget: () -> Void
 
@@ -416,6 +498,7 @@ private struct CardMessage: View {
         Text(text)
             .font(.system(size: 14))
             .foregroundStyle(Theme.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -443,6 +526,7 @@ private struct DashboardErrorBanner: View {
 
 private struct SpendingDonut: View {
     let spending: [CategorySpending]
+    /// The total the shares add up to, i.e. the user's own spending this month.
     let total: Decimal
 
     var body: some View {
@@ -465,7 +549,7 @@ private struct SpendingDonut: View {
                         .foregroundStyle(Theme.navy)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    Text("Total Spent")
+                    Text("Your Spending")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.secondaryText)
                 }
@@ -481,14 +565,17 @@ private struct SpendingDonut: View {
                         Text(item.category.title)
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.navy)
-                        Spacer(minLength: 12)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Spacer(minLength: 8)
                         Text(item.share.formatted(.percent.precision(.fractionLength(0))))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.navy)
+                            .fixedSize()
                     }
                 }
             }
-            .frame(minWidth: 150)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -543,30 +630,6 @@ private struct GroupBalanceRow: View {
             Text(balance.amount.magnitude.currency())
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(balance.amount < 0 ? Theme.red : Theme.green)
-                .fixedSize()
-        }
-        .padding(.vertical, 10)
-    }
-}
-
-private struct UpcomingPaymentRow: View {
-    let payment: UpcomingPayment
-
-    var body: some View {
-        HStack(spacing: 14) {
-            CategoryIcon(systemName: payment.icon, color: payment.color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(payment.name)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.navy)
-                Text(payment.dueDate.formatted(date: .long, time: .omitted))
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.secondaryText)
-            }
-            Spacer(minLength: 8)
-            Text(payment.amount.currency())
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.navy)
                 .fixedSize()
         }
         .padding(.vertical, 10)
@@ -640,20 +703,65 @@ private struct CashFlowChart: View {
     }
 }
 
+// MARK: - Previews
+
+/// Previews build their own data rather than sharing a fixture, so nothing
+/// placeholder-shaped can leak into the running app.
+private enum PreviewData {
+    static let summary = DashboardSummary(
+        month: "2026-11", spent: 2_352, personalSpent: 1_980, groupShare: 372,
+        income: 4_800, budget: 4_000, remaining: 1_648,
+        groupBalances: [
+            GroupBalance(name: "Apartment", icon: "house.fill", color: Theme.orange, amount: 84.20),
+            GroupBalance(name: "Montreal Trip", icon: "airplane", color: Theme.purple, amount: -42.50),
+        ])
+
+    static let derived = DashboardInsights(
+        spending: [
+            CategorySpending(category: .housing, share: 0.51),
+            CategorySpending(category: .groceries, share: 0.21),
+            CategorySpending(category: .dining, share: 0.16),
+            CategorySpending(category: .other, share: 0.12),
+        ],
+        recent: [
+            TransactionItem(merchant: "Loblaws", category: .groceries, date: .now, amount: -126.42),
+            TransactionItem(merchant: "Paycheque", category: .income, date: .now, amount: 2_400),
+        ],
+        cashFlow: [
+            MonthlyCashFlow(month: "Sep", income: 3_950, expenses: 3_000),
+            MonthlyCashFlow(month: "Oct", income: 4_800, expenses: 2_352),
+            MonthlyCashFlow(month: "Nov", income: 4_800, expenses: 2_352),
+        ],
+        insights: [
+            CategoryInsight(category: .dining, headline: "34%",
+                            detail: "Dining spending increased vs last month", isPositive: false),
+        ],
+        months: ["2026-11", "2026-10", "2026-09"])
+}
+
 #Preview {
-    DashboardView()
+    DashboardView(userName: "Yazan", state: .loaded(PreviewData.summary),
+                  derived: PreviewData.derived, selectedMonth: "2026-11")
+        .background(Theme.background)
+}
+
+#Preview("Empty") {
+    DashboardView(state: .loaded(DashboardSummary(month: "2026-11", spent: 0, income: 0)))
         .background(Theme.background)
 }
 
 #Preview("No budget") {
-    DashboardView(state: .loaded(DashboardSummary(monthTitle: "November 2026", spent: 145, income: 900, budget: nil,
-                                                  remaining: nil, groupBalances: [])))
+    DashboardView(state: .loaded(DashboardSummary(month: "2026-11", spent: 145, income: 900)),
+                  derived: PreviewData.derived)
         .background(Theme.background)
 }
 
 #Preview("Over budget") {
-    DashboardView(state: .loaded(DashboardSummary(monthTitle: "November 2026", spent: 845, income: 900, budget: 750,
-                                                  remaining: -95, groupBalances: SampleData.groupBalances)))
+    DashboardView(state: .loaded(DashboardSummary(month: "2026-11", spent: 845, personalSpent: 700,
+                                                  groupShare: 145, income: 900, budget: 750,
+                                                  remaining: -95,
+                                                  groupBalances: PreviewData.summary.groupBalances)),
+                  derived: PreviewData.derived)
         .background(Theme.background)
 }
 
@@ -663,7 +771,7 @@ private struct CashFlowChart: View {
 }
 
 #Preview("Wide", traits: .fixedLayout(width: 940, height: 1400)) {
-    DashboardView()
+    DashboardView(userName: "Yazan", state: .loaded(PreviewData.summary), derived: PreviewData.derived)
         .background(Theme.background)
         .environment(\.horizontalSizeClass, .regular)
 }

@@ -118,41 +118,11 @@ struct CategoryInsight: Identifiable {
 
 // MARK: - Placeholder data
 
-/// Static placeholder data so the UI can be built and previewed.
-/// Replace with values coming from the C++ core.
+/// Placeholder data for the Budgets screen only. There is no budgets API yet
+/// (the `budgets` tables exist but nothing exposes them over HTTP), so these
+/// values stand in until one lands. The Dashboard no longer uses any of this:
+/// it reads GET /api/v1/dashboard and derives the rest in DashboardAnalytics.
 enum SampleData {
-    private static func date(_ month: Int, _ day: Int) -> Date {
-        Calendar.current.date(from: DateComponents(year: 2026, month: month, day: day)) ?? .now
-    }
-
-    static let transactionsSummary = TransactionsSummary(
-        totalIncome: 4_800,
-        totalExpenses: 3_152.50,
-        netBalance: 1_647.50,
-        netChange: 0.12
-    )
-
-    static let transactionSections: [TransactionSection] = [
-        TransactionSection(title: "September 2026", total: -1_385.70, transactions: [
-            TransactionItem(merchant: "Loblaws", category: .groceries, date: date(9, 28), amount: -126.42),
-            TransactionItem(merchant: "Starbucks", category: .dining, date: date(9, 27), amount: -8.45),
-            TransactionItem(merchant: "Paycheque", category: .income, date: date(9, 25), amount: 2_400),
-            TransactionItem(merchant: "Uber", category: .transportation, date: date(9, 24), amount: -23.10),
-            TransactionItem(merchant: "McDonald's", category: .dining, date: date(9, 22), amount: -14.87),
-            TransactionItem(merchant: "Amazon", category: .shopping, date: date(9, 18), amount: -64.29),
-            TransactionItem(merchant: "Rent", category: .housing, date: date(9, 1), amount: -1_500),
-            TransactionItem(merchant: "Steam", category: .entertainment, date: date(9, 1), amount: -29.99),
-            TransactionItem(merchant: "Freelance Project", category: .income, date: date(9, 1), amount: 350),
-            TransactionItem(merchant: "Flight to Montreal", category: .travel, date: date(9, 1), amount: -368.58),
-        ]),
-        TransactionSection(title: "August 2026", total: 1_210.67, transactions: [
-            TransactionItem(merchant: "Costco", category: .groceries, date: date(8, 30), amount: -184.12),
-            TransactionItem(merchant: "Sushi Shop", category: .dining, date: date(8, 28), amount: -42.60),
-            TransactionItem(merchant: "MacBook Accessories", category: .shopping, date: date(8, 26), amount: -112.61),
-            TransactionItem(merchant: "Internship Payment", category: .income, date: date(8, 25), amount: 1_550),
-        ]),
-    ]
-
     static let budgetOverview = BudgetOverview(
         monthTitle: "September 2026",
         spent: 2_352,
