@@ -56,7 +56,9 @@ namespace moneymate
 
     Json::Value GroupService::create(std::int64_t requester_user_id, const GroupCreateInput &input) const
     {
-        return groupJson(GroupRepository().create(input.name, requester_user_id));
+        const auto created = GroupRepository().create(input.name, requester_user_id);
+        LOG_INFO << "group.created user_id=" << requester_user_id << " group_id=" << created.id;
+        return groupJson(created);
     }
 
     Json::Value GroupService::list(std::int64_t requester_user_id,
