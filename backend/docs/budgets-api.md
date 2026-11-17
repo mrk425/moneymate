@@ -1,0 +1,35 @@
+# Budgets API
+
+All routes require a bearer token. Budgets are reusable monthly plans and money is integer cents.
+Users may own multiple budgets, but can read and change only their own.
+
+## Request and response
+
+`POST /api/v1/budgets` and `PUT /api/v1/budgets/{budget_id}` use:
+
+```json
+{
+  "name": "Monthly plan",
+  "categories": [
+    { "category": "dining", "planned_amount_cents": 20000 },
+    { "category": "other", "planned_amount_cents": 10000 }
+  ]
+}
+```
+
+Names are trimmed and 1–100 characters. Category keys are trimmed lowercase values from the
+app's expense categories. Every budget must contain `other`, categories cannot repeat, and every
+planned amount must be positive integer cents. A `PUT` replaces the name and complete category
+list in one transaction.
+
+## Routes
+
+- `GET /api/v1/budgets?page=1&page_size=50` returns the standard paginated list.
+- `POST /api/v1/budgets` returns `201` and the created budget.
+- `GET /api/v1/budgets/{budget_id}` returns one owned budget.
+- `PUT /api/v1/budgets/{budget_id}` returns the replaced budget.
+- `DELETE /api/v1/budgets/{budget_id}` returns `204`.
+
+Another user's or absent budget returns `404 budget_not_found`. Removing a category linked to an
+expense returns `409 budget_category_in_use`; deleting a budget linked to an expense returns
+`409 budget_in_use`.
