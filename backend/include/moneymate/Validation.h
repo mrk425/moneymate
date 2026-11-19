@@ -53,12 +53,30 @@ struct PersonalExpenseInput {
     std::int64_t amount_cents;
     std::string date;      // YYYY-MM-DD
     std::string type = "expense";  // "expense" or "income"
+    std::optional<std::int64_t> budget_id;
+};
+
+struct BudgetLinkInput {
+    std::string category;
+    std::optional<std::int64_t> budget_id;
+};
+
+struct BudgetCategoryInput {
+    std::string category;
+    std::int64_t planned_amount_cents;
+};
+
+struct BudgetInput {
+    std::string name;
+    std::vector<BudgetCategoryInput> categories;
 };
 
 struct SettlementCreateInput {
     std::int64_t from_user_id;
     std::int64_t to_user_id;
     std::int64_t amount_cents;
+    std::string category = "other";
+    std::optional<std::int64_t> budget_id;
 };
 
 RegistrationInput validateRegistration(const Json::Value& json);
@@ -69,6 +87,8 @@ ExpenseCreateInput validateExpenseCreate(const Json::Value& json);
 SettlementCreateInput validateSettlementCreate(const Json::Value& json);
 // Used for both creating and editing; an edit replaces every field.
 PersonalExpenseInput validatePersonalExpense(const Json::Value& json);
+BudgetLinkInput validateBudgetLink(const Json::Value& json);
+BudgetInput validateBudget(const Json::Value& json);
 // Matches the iOS app's spending categories (TransactionCategory without income).
 const std::vector<std::string>& personalExpenseCategories();
 const std::vector<std::string>& personalIncomeCategories();

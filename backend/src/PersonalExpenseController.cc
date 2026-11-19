@@ -6,6 +6,7 @@ service calls, and standardized error responses.
 #include "moneymate/PersonalExpenseController.h"
 
 #include "moneymate/Errors.h"
+#include "moneymate/DashboardService.h"
 #include "moneymate/PersonalExpenseService.h"
 #include "moneymate/Validation.h"
 
@@ -56,6 +57,46 @@ namespace moneymate
             return validatePersonalExpense(*json);
         }
 
+        BudgetLinkInput budgetLinkBody(const drogon::HttpRequestPtr &request)
+        {
+            const auto json = request->getJsonObject();
+            if (!json)
+                throw DomainError(drogon::k400BadRequest, "invalid_json", "Expected a JSON object");
+            return validateBudgetLink(*json);
+        }
+
+        PersonalExpenseFilter filters(const drogon::HttpRequestPtr &request)
+        {
+            PersonalExpenseFilter filter;
+            const auto &parameters = request->getParameters();
+            if (const auto found = parameters.find("budget_id"); found != parameters.end())
+            {
+                try
+                {
+                    std::size_t consumed = 0;
+                    const auto value = std::stoll(found->second, &consumed);
+                    if (consumed != found->second.size() || value < 1)
+                        throw std::invalid_argument("invalid");
+                    filter.budget_id = value;
+                }
+                catch (const std::exception &)
+                {
+                    throw DomainError(drogon::k400BadRequest, "invalid_budget_id",
+                                      "budget_id must be a positive integer");
+                }
+            }
+            if (const auto found = parameters.find("month"); found != parameters.end())
+                filter.month = validateMonth(found->second);
+            if (const auto found = parameters.find("category"); found != parameters.end())
+            {
+                Json::Value body(Json::objectValue);
+                body["category"] = found->second;
+                body["budget_id"] = Json::Value(Json::nullValue);
+                filter.category = validateBudgetLink(body).category;
+            }
+            return filter;
+        }
+
         // Runs a handler and turns any error into the standard error response.
         void respond(const std::function<void(const drogon::HttpResponsePtr &)> &callback,
                      const std::function<drogon::HttpResponsePtr()> &handler)
@@ -87,7 +128,8 @@ namespace moneymate
                 throw DomainError(drogon::k400BadRequest, "invalid_pagination",
                                   "Pagination offset is too large");
             }
-            return jsonResponse(PersonalExpenseService().list(requesterId(request), page, page_size)); });
+            return jsonResponse(PersonalExpenseService().list(
+                requesterId(request), page, page_size, filters(request))); });
     }
 
     void PersonalExpenseController::create(const drogon::HttpRequestPtr &request,
@@ -117,6 +159,16 @@ namespace moneymate
             auto response = drogon::HttpResponse::newHttpResponse();
             response->setStatusCode(drogon::k204NoContent);
             return response; });
+    }
+
+    void PersonalExpenseController::updateBudget(
+        const drogon::HttpRequestPtr &request,
+        std::function<void(const drogon::HttpResponsePtr &)> &&callback,
+        std::int64_t expense_id)
+    {
+        respond(callback, [&]
+                { return jsonResponse(PersonalExpenseService().updateBudgetLink(
+                      requesterId(request), expense_id, budgetLinkBody(request))); });
     }
 
 } // namespace moneymate

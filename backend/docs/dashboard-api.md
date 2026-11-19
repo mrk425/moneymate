@@ -23,14 +23,14 @@ remaining_budget_cents = budget_cents - total_spent_cents
   `type: "expense"`) dated in `month`.
 - `total_income_cents`: the student's personal income entries (`type: "income"`) dated in
   `month`. Income does not reduce spending or add to the budget.
-- `group_share_cents`: the student's **share** of group expenses created in `month`, not
-  the full amount of expenses they paid for.
+- `group_share_cents`: group settlements the student paid in `month`. Group expenses do not
+  count as personal spending until the student settles; the recipient does not record income.
 - `budget_cents`: the sum of `planned_amount_cents` over all of the student's budget
   categories. Budgets apply to every month. `null` when no budget is set.
 - `remaining_budget_cents`: `null` when no budget is set. Negative means over budget.
 - `groups`: every group the student is in, newest first, with their own `net_cents`
   calculated exactly as in `GET /api/v1/groups/{group_id}/balances` (positive: they are
-  owed; negative: they owe). Settlements change these balances but not spending.
+  owed; negative: they owe). A settlement changes the balance and records spending for its sender.
   Not paginated, because a student belongs to a handful of groups.
 
 **200 OK**

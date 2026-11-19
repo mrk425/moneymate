@@ -75,6 +75,42 @@ namespace moneymate
             return value.asInt64();
         }
 
+        std::optional<std::int64_t> optionalBudgetId(const Json::Value &json)
+        {
+            if (!json.isMember("budget_id") || json["budget_id"].isNull())
+                return std::nullopt;
+            const auto &value = json["budget_id"];
+            if ((!value.isInt64() && !value.isUInt64()) ||
+                (value.isUInt64() && value.asUInt64() >
+                                         static_cast<Json::UInt64>(std::numeric_limits<std::int64_t>::max())) ||
+                value.asInt64() <= 0)
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_budget_id",
+                                  "budget_id must be a positive integer or null");
+            }
+            return value.asInt64();
+        }
+
+        std::string expenseCategory(const Json::Value &value)
+        {
+            std::string category;
+            if (value.isString())
+            {
+                category = trim(value.asString());
+                std::transform(category.begin(), category.end(), category.begin(),
+                               [](unsigned char character)
+                               { return static_cast<char>(std::tolower(character)); });
+            }
+            if (std::find(personalExpenseCategories().begin(), personalExpenseCategories().end(),
+                          category) == personalExpenseCategories().end())
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_category",
+                                  "category must be one of: housing, groceries, dining, transportation, "
+                                  "entertainment, shopping, utilities, travel, other");
+            }
+            return category;
+        }
+
     } // namespace
 
     std::string validateName(const std::string &name)
@@ -315,7 +351,7 @@ namespace moneymate
 
     SettlementCreateInput validateSettlementCreate(const Json::Value &json)
     {
-        requireOnlyFields(json, {"from_user_id", "to_user_id", "amount_cents"});
+        requireOnlyFields(json, {"from_user_id", "to_user_id", "amount_cents", "category", "budget_id"});
         if (!json.isMember("from_user_id") || !json.isMember("to_user_id"))
         {
             throw DomainError(drogon::k400BadRequest, "invalid_user_id",
@@ -327,9 +363,12 @@ namespace moneymate
                               "amount_cents must be positive integer cents");
         }
 
+        const auto category = json.isMember("category") ? expenseCategory(json["category"]) : "other";
         SettlementCreateInput input{positiveUserId(json["from_user_id"]),
                                     positiveUserId(json["to_user_id"]),
-                                    positiveCents(json["amount_cents"], "amount_cents")};
+                                    positiveCents(json["amount_cents"], "amount_cents"),
+                                    category,
+                                    optionalBudgetId(json)};
         if (input.from_user_id == input.to_user_id)
         {
             throw DomainError(drogon::k422UnprocessableEntity, "self_settlement",
@@ -352,9 +391,68 @@ namespace moneymate
         return categories;
     }
 
+    BudgetInput validateBudget(const Json::Value &json)
+    {
+        requireOnlyFields(json, {"name", "categories"});
+        if (!json.isMember("name") || !json["name"].isString())
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_name",
+                              "Name is required and must be a string");
+        }
+        if (!json.isMember("categories") || !json["categories"].isArray() ||
+            json["categories"].empty())
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_categories",
+                              "categories must be a nonempty array");
+        }
+
+        BudgetInput input{validateName(json["name"].asString()), {}};
+        std::unordered_set<std::string> seen;
+        bool has_other = false;
+        for (const auto &item : json["categories"])
+        {
+            requireOnlyFields(item, {"category", "planned_amount_cents"});
+            if (!item.isMember("category") || !item["category"].isString())
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_category",
+                                  "Each budget category requires a category string");
+            }
+            auto category = trim(item["category"].asString());
+            std::transform(category.begin(), category.end(), category.begin(),
+                           [](unsigned char character)
+                           { return static_cast<char>(std::tolower(character)); });
+            if (std::find(personalExpenseCategories().begin(), personalExpenseCategories().end(),
+                          category) == personalExpenseCategories().end())
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_category",
+                                  "Budget categories must match a supported expense category");
+            }
+            if (!seen.insert(category).second)
+            {
+                throw DomainError(drogon::k400BadRequest, "duplicate_category",
+                                  "Each budget category may appear only once");
+            }
+            if (!item.isMember("planned_amount_cents"))
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_money",
+                                  "planned_amount_cents must be positive integer cents");
+            }
+            has_other = has_other || category == "other";
+            input.categories.push_back(
+                {std::move(category), positiveCents(item["planned_amount_cents"],
+                                                    "planned_amount_cents")});
+        }
+        if (!has_other)
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "missing_other_category",
+                              "Every budget must include an other category");
+        }
+        return input;
+    }
+
     PersonalExpenseInput validatePersonalExpense(const Json::Value &json)
     {
-        requireOnlyFields(json, {"title", "category", "amount_cents", "date", "type"});
+        requireOnlyFields(json, {"title", "category", "amount_cents", "date", "type", "budget_id"});
         std::string type = "expense";
         if (json.isMember("type"))
         {
@@ -380,22 +478,25 @@ namespace moneymate
         }
 
         std::string category;
-        if (json.isMember("category") && json["category"].isString())
-        {
-            category = trim(json["category"].asString());
-            std::transform(category.begin(), category.end(), category.begin(),
-                           [](unsigned char c)
-                           { return static_cast<char>(std::tolower(c)); });
-        }
         const bool is_income = type == "income";
-        const auto &allowed = is_income ? personalIncomeCategories() : personalExpenseCategories();
-        if (std::find(allowed.begin(), allowed.end(), category) == allowed.end())
+        if (is_income)
         {
-            throw DomainError(drogon::k400BadRequest, "invalid_category",
-                              is_income ? "category for income must be one of: income, other"
-                                        : "category must be one of: housing, groceries, dining, transportation, "
-                                          "entertainment, shopping, utilities, travel, other");
+            if (json.isMember("category") && json["category"].isString())
+            {
+                category = trim(json["category"].asString());
+                std::transform(category.begin(), category.end(), category.begin(),
+                               [](unsigned char c)
+                               { return static_cast<char>(std::tolower(c)); });
+            }
+            if (std::find(personalIncomeCategories().begin(), personalIncomeCategories().end(), category) ==
+                personalIncomeCategories().end())
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_category",
+                                  "category for income must be one of: income, other");
+            }
         }
+        else
+            category = expenseCategory(json["category"]);
 
         if (!json.isMember("amount_cents"))
         {
@@ -428,7 +529,24 @@ namespace moneymate
             throw invalid_date;
         }
 
-        return {std::move(title), std::move(category), amount_cents, date, std::move(type)};
+        const auto budget_id = optionalBudgetId(json);
+        if (is_income && budget_id)
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "income_cannot_be_budgeted",
+                              "Income entries cannot be linked to a budget");
+        }
+        return {std::move(title), std::move(category), amount_cents, date, std::move(type), budget_id};
+    }
+
+    BudgetLinkInput validateBudgetLink(const Json::Value &json)
+    {
+        requireOnlyFields(json, {"category", "budget_id"});
+        if (!json.isMember("category"))
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_category",
+                              "category is required");
+        }
+        return {expenseCategory(json["category"]), optionalBudgetId(json)};
     }
 
     std::int64_t positiveCents(const Json::Value &value, const std::string &field)

@@ -104,7 +104,7 @@ int main(int argc, char **argv)
                                  "2026-1-05", "05/11/2026", "2026-11-05T00:00:00Z", "abcd-ef-gh"})
             expectInvalid("date", date, "invalid_date");
         auto extra = validBody();
-        extra["budget_id"] = 1;
+        extra["unexpected"] = 1;
         expectError([&] { moneymate::validatePersonalExpense(extra); },
                     drogon::k400BadRequest, "unknown_field");
 
@@ -132,7 +132,8 @@ int main(int argc, char **argv)
         const auto lunch = service.create(1, input);
         require(lunch["title"].asString() == "Lunch" && lunch["category"].asString() == "dining" &&
                     lunch["amount_cents"].asInt64() == 1200 && lunch["date"].asString() == "2026-11-05" &&
-                    lunch["type"].asString() == "expense",
+                    lunch["type"].asString() == "expense" && lunch["budget_id"].isNull() &&
+                    lunch["source_type"].asString() == "personal",
                 "created expense has wrong fields");
         auto older = input;
         older.title = "Bus pass";

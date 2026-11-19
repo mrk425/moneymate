@@ -4,8 +4,9 @@ A user's own income and spending, separate from group expenses. Every route need
 users only ever see, edit, or delete their own expenses. Someone else's expense is reported as
 `expense_not_found`, so its existence is never revealed.
 
-A personal expense does not need a budget. (`user_expenses.budget_id` is optional and is kept for
-linking expenses to budgets later.)
+A personal expense does not need a budget. When `budget_id` is provided, the budget must belong
+to the user and contain the expense category. Settlement payments also appear here for the sender;
+their amount, title, date, and type are immutable, but their category and budget may be changed.
 
 **Expense body** (used by both `POST` and `PUT`; unknown fields are rejected)
 
@@ -16,6 +17,7 @@ linking expenses to budgets later.)
 | `category` | For expenses: one of `housing`, `groceries`, `dining`, `transportation`, `entertainment`, `shopping`, `utilities`, `travel`, `other`. For income: `income` or `other`. Case-insensitive, stored lowercase |
 | `amount_cents` | Positive integer cents |
 | `date` | A real calendar date written as `YYYY-MM-DD` |
+| `budget_id` | Optional positive budget ID. The budget must belong to the user and contain the category. Income cannot be budgeted |
 
 **Expense response**
 
@@ -27,6 +29,8 @@ linking expenses to budgets later.)
   "category": "dining",
   "amount_cents": 1200,
   "date": "2026-11-05",
+  "budget_id": 7,
+  "source_type": "personal",
   "created_at": "2026-11-05T17:02:11Z"
 }
 ```
@@ -35,9 +39,10 @@ linking expenses to budgets later.)
 
 Adds an expense. **201 Created** with the expense.
 
-## GET /api/v1/personal-expenses?page=1&page_size=50
+## GET /api/v1/personal-expenses?page=1&page_size=50&budget_id=7&month=2026-11&category=dining
 
 Lists the requester's expenses, newest `date` first. `page_size` defaults to 50 and is capped at 100.
+The budget, month, and category filters are optional and may be combined.
 
 **200 OK**
 
@@ -54,6 +59,11 @@ Replaces every field of one of the requester's expenses. `created_at` does not c
 
 Deletes one of the requester's expenses. **204 No Content**, with an empty body.
 
+## PUT /api/v1/personal-expenses/{expense_id}/budget
+
+Accepts `{ "category": "dining", "budget_id": 7 }`. Use a null budget ID to leave an expense
+unbudgeted while changing its category. This is the only allowed edit for settlement-derived entries.
+
 ## Errors
 
 | Status | Code | When |
@@ -64,3 +74,6 @@ Deletes one of the requester's expenses. **204 No Content**, with an empty body.
 | 400 | `invalid_pagination` | `page` or `page_size` is not a positive integer |
 | 401 | `missing_token` / `invalid_token` | No or bad bearer token |
 | 404 | `expense_not_found` | No such expense **for this user** (`PUT` and `DELETE`) |
+| 404 | `budget_not_found` | The selected budget does not belong to this user |
+| 422 | `category_not_in_budget` | The selected budget does not contain the category |
+| 422 | `settlement_expense_immutable` | An attempt changes or deletes settlement-derived financial facts |

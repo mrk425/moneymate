@@ -194,15 +194,24 @@ A settlement raises the sender's balance and lowers the recipient's balance by `
 Overpaying is allowed and simply flips the balance direction.
 
 Settlements are **immutable**. There are no edit or delete routes, and a settlement
-never modifies expense or split rows.
+never modifies expense or split rows. The sender also receives a personal expense for the paid
+amount. Its financial fields are immutable, but its category and budget link may be changed.
 
 **Request**
 
 ```json
-{ "from_user_id": 2, "to_user_id": 1, "amount_cents": 33 }
+{
+  "from_user_id": 2,
+  "to_user_id": 1,
+  "amount_cents": 33,
+  "category": "dining",
+  "budget_id": 7
+}
 ```
 
-All three fields are required. Any other field is rejected.
+The first three fields are required. `category` is optional and defaults to `other` for older
+clients. `budget_id` is optional; when provided, it must be owned by the sender and contain the
+category. The settlement and personal expense are saved atomically.
 
 **201 Created**
 

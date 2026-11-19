@@ -30,7 +30,9 @@ struct MemberLedgerTotals {
 
 class SettlementRepository {
   public:
-    SettlementRecord create(std::int64_t group_id, const SettlementCreateInput& input) const;
+    SettlementRecord create(std::int64_t group_id,
+                            const std::string& group_name,
+                            const SettlementCreateInput& input) const;
     std::vector<MemberLedgerTotals> memberTotals(std::int64_t group_id) const;
 };
 

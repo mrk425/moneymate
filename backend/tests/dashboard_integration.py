@@ -70,8 +70,8 @@ def run(server):
             create_expense(base, ben_token, group["id"], 2000, ben_id, [(ana_id, 500), (ben_id, 1500)])
 
             summary = dashboard(base, ana_token)
-            assert summary["group_share_cents"] == 5000, summary
-            assert summary["total_spent_cents"] == 5000, summary
+            assert summary["group_share_cents"] == 0, summary
+            assert summary["total_spent_cents"] == 0, summary
             assert summary["groups"] == [{"group_id": group["id"], "name": "Apartment", "net_cents": 4000}], summary
             assert summary["groups"][0]["net_cents"] == net_balances(base, ana_token, group["id"])[ana_id]
 
@@ -82,7 +82,7 @@ def run(server):
             assert status == 201, (status, body)
             summary = dashboard(base, ana_token)
             assert summary["personal_spent_cents"] == 1250, summary
-            assert summary["total_spent_cents"] == 6250, summary
+            assert summary["total_spent_cents"] == 1250, summary
 
             status, body = request(base, "POST", "/api/v1/personal-expenses", {
                 "type": "income", "title": "Part-time job", "category": "income",
@@ -91,10 +91,10 @@ def run(server):
             assert status == 201, (status, body)
             summary = dashboard(base, ana_token)
             assert summary["total_income_cents"] == 50000, summary
-            assert summary["total_spent_cents"] == 6250, summary
+            assert summary["total_spent_cents"] == 1250, summary
 
             other = dashboard(base, ben_token)
-            assert other["total_spent_cents"] == 6000, other
+            assert other["total_spent_cents"] == 0, other
             assert other["groups"][0]["net_cents"] == -4000, other
 
             status, body = request(base, "POST", f"/api/v1/groups/{group['id']}/settlements",
@@ -102,7 +102,8 @@ def run(server):
             assert status == 201, (status, body)
             after = dashboard(base, ben_token)
             assert after["groups"][0]["net_cents"] == 0, after
-            assert after["total_spent_cents"] == 6000, after
+            assert after["group_share_cents"] == 4000, after
+            assert after["total_spent_cents"] == 4000, after
 
             past = dashboard(base, ana_token, "2000-01")
             assert past["month"] == "2000-01" and past["total_spent_cents"] == 0, past
