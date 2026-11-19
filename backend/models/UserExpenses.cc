@@ -8,6 +8,7 @@
 #include "UserExpenses.h"
 #include "BudgetCategories.h"
 #include "Budgets.h"
+#include "Settlements.h"
 #include "Users.h"
 #include <drogon/utils/Utilities.h>
 #include <string>
@@ -18,10 +19,14 @@ using namespace drogon_model::sqlite3;
 
 const std::string UserExpenses::Cols::_id = "id";
 const std::string UserExpenses::Cols::_user_id = "user_id";
-const std::string UserExpenses::Cols::_budget_id = "budget_id";
+const std::string UserExpenses::Cols::_title = "title";
 const std::string UserExpenses::Cols::_category = "category";
 const std::string UserExpenses::Cols::_amount_cents = "amount_cents";
 const std::string UserExpenses::Cols::_date = "date";
+const std::string UserExpenses::Cols::_budget_id = "budget_id";
+const std::string UserExpenses::Cols::_created_at = "created_at";
+const std::string UserExpenses::Cols::_type = "type";
+const std::string UserExpenses::Cols::_source_settlement_id = "source_settlement_id";
 const std::string UserExpenses::primaryKeyName = "id";
 const bool UserExpenses::hasPrimaryKey = true;
 const std::string UserExpenses::tableName = "user_expenses";
@@ -29,10 +34,14 @@ const std::string UserExpenses::tableName = "user_expenses";
 const std::vector<typename UserExpenses::MetaData> UserExpenses::metaData_={
 {"id","int64_t","integer",8,1,1,0},
 {"user_id","int64_t","integer",8,0,0,1},
-{"budget_id","int64_t","integer",8,0,0,1},
+{"title","std::string","text",0,0,0,1},
 {"category","std::string","text",0,0,0,1},
 {"amount_cents","int64_t","integer",8,0,0,1},
-{"date","std::string","text",0,0,0,1}
+{"date","std::string","text",0,0,0,1},
+{"budget_id","int64_t","integer",8,0,0,0},
+{"created_at","std::string","text",0,0,0,1},
+{"type","std::string","text",0,0,0,1},
+{"source_settlement_id","int64_t","integer",8,0,0,0}
 };
 const std::string &UserExpenses::getColumnName(size_t index) noexcept(false)
 {
@@ -51,9 +60,9 @@ UserExpenses::UserExpenses(const Row &r, const ssize_t indexOffset) noexcept
         {
             userId_=std::make_shared<int64_t>(r["user_id"].as<int64_t>());
         }
-        if(!r["budget_id"].isNull())
+        if(!r["title"].isNull())
         {
-            budgetId_=std::make_shared<int64_t>(r["budget_id"].as<int64_t>());
+            title_=std::make_shared<std::string>(r["title"].as<std::string>());
         }
         if(!r["category"].isNull())
         {
@@ -67,11 +76,27 @@ UserExpenses::UserExpenses(const Row &r, const ssize_t indexOffset) noexcept
         {
             date_=std::make_shared<std::string>(r["date"].as<std::string>());
         }
+        if(!r["budget_id"].isNull())
+        {
+            budgetId_=std::make_shared<int64_t>(r["budget_id"].as<int64_t>());
+        }
+        if(!r["created_at"].isNull())
+        {
+            createdAt_=std::make_shared<std::string>(r["created_at"].as<std::string>());
+        }
+        if(!r["type"].isNull())
+        {
+            type_=std::make_shared<std::string>(r["type"].as<std::string>());
+        }
+        if(!r["source_settlement_id"].isNull())
+        {
+            sourceSettlementId_=std::make_shared<int64_t>(r["source_settlement_id"].as<int64_t>());
+        }
     }
     else
     {
         size_t offset = (size_t)indexOffset;
-        if(offset + 6 > r.size())
+        if(offset + 10 > r.size())
         {
             LOG_FATAL << "Invalid SQL result for this model";
             return;
@@ -90,7 +115,7 @@ UserExpenses::UserExpenses(const Row &r, const ssize_t indexOffset) noexcept
         index = offset + 2;
         if(!r[index].isNull())
         {
-            budgetId_=std::make_shared<int64_t>(r[index].as<int64_t>());
+            title_=std::make_shared<std::string>(r[index].as<std::string>());
         }
         index = offset + 3;
         if(!r[index].isNull())
@@ -107,13 +132,33 @@ UserExpenses::UserExpenses(const Row &r, const ssize_t indexOffset) noexcept
         {
             date_=std::make_shared<std::string>(r[index].as<std::string>());
         }
+        index = offset + 6;
+        if(!r[index].isNull())
+        {
+            budgetId_=std::make_shared<int64_t>(r[index].as<int64_t>());
+        }
+        index = offset + 7;
+        if(!r[index].isNull())
+        {
+            createdAt_=std::make_shared<std::string>(r[index].as<std::string>());
+        }
+        index = offset + 8;
+        if(!r[index].isNull())
+        {
+            type_=std::make_shared<std::string>(r[index].as<std::string>());
+        }
+        index = offset + 9;
+        if(!r[index].isNull())
+        {
+            sourceSettlementId_=std::make_shared<int64_t>(r[index].as<int64_t>());
+        }
     }
 
 }
 
 UserExpenses::UserExpenses(const Json::Value &pJson, const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 6)
+    if(pMasqueradingVector.size() != 10)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -139,7 +184,7 @@ UserExpenses::UserExpenses(const Json::Value &pJson, const std::vector<std::stri
         dirtyFlag_[2] = true;
         if(!pJson[pMasqueradingVector[2]].isNull())
         {
-            budgetId_=std::make_shared<int64_t>((int64_t)pJson[pMasqueradingVector[2]].asInt64());
+            title_=std::make_shared<std::string>(pJson[pMasqueradingVector[2]].asString());
         }
     }
     if(!pMasqueradingVector[3].empty() && pJson.isMember(pMasqueradingVector[3]))
@@ -166,6 +211,38 @@ UserExpenses::UserExpenses(const Json::Value &pJson, const std::vector<std::stri
             date_=std::make_shared<std::string>(pJson[pMasqueradingVector[5]].asString());
         }
     }
+    if(!pMasqueradingVector[6].empty() && pJson.isMember(pMasqueradingVector[6]))
+    {
+        dirtyFlag_[6] = true;
+        if(!pJson[pMasqueradingVector[6]].isNull())
+        {
+            budgetId_=std::make_shared<int64_t>((int64_t)pJson[pMasqueradingVector[6]].asInt64());
+        }
+    }
+    if(!pMasqueradingVector[7].empty() && pJson.isMember(pMasqueradingVector[7]))
+    {
+        dirtyFlag_[7] = true;
+        if(!pJson[pMasqueradingVector[7]].isNull())
+        {
+            createdAt_=std::make_shared<std::string>(pJson[pMasqueradingVector[7]].asString());
+        }
+    }
+    if(!pMasqueradingVector[8].empty() && pJson.isMember(pMasqueradingVector[8]))
+    {
+        dirtyFlag_[8] = true;
+        if(!pJson[pMasqueradingVector[8]].isNull())
+        {
+            type_=std::make_shared<std::string>(pJson[pMasqueradingVector[8]].asString());
+        }
+    }
+    if(!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+    {
+        dirtyFlag_[9] = true;
+        if(!pJson[pMasqueradingVector[9]].isNull())
+        {
+            sourceSettlementId_=std::make_shared<int64_t>((int64_t)pJson[pMasqueradingVector[9]].asInt64());
+        }
+    }
 }
 
 UserExpenses::UserExpenses(const Json::Value &pJson) noexcept(false)
@@ -186,12 +263,12 @@ UserExpenses::UserExpenses(const Json::Value &pJson) noexcept(false)
             userId_=std::make_shared<int64_t>((int64_t)pJson["user_id"].asInt64());
         }
     }
-    if(pJson.isMember("budget_id"))
+    if(pJson.isMember("title"))
     {
         dirtyFlag_[2]=true;
-        if(!pJson["budget_id"].isNull())
+        if(!pJson["title"].isNull())
         {
-            budgetId_=std::make_shared<int64_t>((int64_t)pJson["budget_id"].asInt64());
+            title_=std::make_shared<std::string>(pJson["title"].asString());
         }
     }
     if(pJson.isMember("category"))
@@ -218,12 +295,44 @@ UserExpenses::UserExpenses(const Json::Value &pJson) noexcept(false)
             date_=std::make_shared<std::string>(pJson["date"].asString());
         }
     }
+    if(pJson.isMember("budget_id"))
+    {
+        dirtyFlag_[6]=true;
+        if(!pJson["budget_id"].isNull())
+        {
+            budgetId_=std::make_shared<int64_t>((int64_t)pJson["budget_id"].asInt64());
+        }
+    }
+    if(pJson.isMember("created_at"))
+    {
+        dirtyFlag_[7]=true;
+        if(!pJson["created_at"].isNull())
+        {
+            createdAt_=std::make_shared<std::string>(pJson["created_at"].asString());
+        }
+    }
+    if(pJson.isMember("type"))
+    {
+        dirtyFlag_[8]=true;
+        if(!pJson["type"].isNull())
+        {
+            type_=std::make_shared<std::string>(pJson["type"].asString());
+        }
+    }
+    if(pJson.isMember("source_settlement_id"))
+    {
+        dirtyFlag_[9]=true;
+        if(!pJson["source_settlement_id"].isNull())
+        {
+            sourceSettlementId_=std::make_shared<int64_t>((int64_t)pJson["source_settlement_id"].asInt64());
+        }
+    }
 }
 
 void UserExpenses::updateByMasqueradedJson(const Json::Value &pJson,
                                             const std::vector<std::string> &pMasqueradingVector) noexcept(false)
 {
-    if(pMasqueradingVector.size() != 6)
+    if(pMasqueradingVector.size() != 10)
     {
         LOG_ERROR << "Bad masquerading vector";
         return;
@@ -248,7 +357,7 @@ void UserExpenses::updateByMasqueradedJson(const Json::Value &pJson,
         dirtyFlag_[2] = true;
         if(!pJson[pMasqueradingVector[2]].isNull())
         {
-            budgetId_=std::make_shared<int64_t>((int64_t)pJson[pMasqueradingVector[2]].asInt64());
+            title_=std::make_shared<std::string>(pJson[pMasqueradingVector[2]].asString());
         }
     }
     if(!pMasqueradingVector[3].empty() && pJson.isMember(pMasqueradingVector[3]))
@@ -275,6 +384,38 @@ void UserExpenses::updateByMasqueradedJson(const Json::Value &pJson,
             date_=std::make_shared<std::string>(pJson[pMasqueradingVector[5]].asString());
         }
     }
+    if(!pMasqueradingVector[6].empty() && pJson.isMember(pMasqueradingVector[6]))
+    {
+        dirtyFlag_[6] = true;
+        if(!pJson[pMasqueradingVector[6]].isNull())
+        {
+            budgetId_=std::make_shared<int64_t>((int64_t)pJson[pMasqueradingVector[6]].asInt64());
+        }
+    }
+    if(!pMasqueradingVector[7].empty() && pJson.isMember(pMasqueradingVector[7]))
+    {
+        dirtyFlag_[7] = true;
+        if(!pJson[pMasqueradingVector[7]].isNull())
+        {
+            createdAt_=std::make_shared<std::string>(pJson[pMasqueradingVector[7]].asString());
+        }
+    }
+    if(!pMasqueradingVector[8].empty() && pJson.isMember(pMasqueradingVector[8]))
+    {
+        dirtyFlag_[8] = true;
+        if(!pJson[pMasqueradingVector[8]].isNull())
+        {
+            type_=std::make_shared<std::string>(pJson[pMasqueradingVector[8]].asString());
+        }
+    }
+    if(!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+    {
+        dirtyFlag_[9] = true;
+        if(!pJson[pMasqueradingVector[9]].isNull())
+        {
+            sourceSettlementId_=std::make_shared<int64_t>((int64_t)pJson[pMasqueradingVector[9]].asInt64());
+        }
+    }
 }
 
 void UserExpenses::updateByJson(const Json::Value &pJson) noexcept(false)
@@ -294,12 +435,12 @@ void UserExpenses::updateByJson(const Json::Value &pJson) noexcept(false)
             userId_=std::make_shared<int64_t>((int64_t)pJson["user_id"].asInt64());
         }
     }
-    if(pJson.isMember("budget_id"))
+    if(pJson.isMember("title"))
     {
         dirtyFlag_[2] = true;
-        if(!pJson["budget_id"].isNull())
+        if(!pJson["title"].isNull())
         {
-            budgetId_=std::make_shared<int64_t>((int64_t)pJson["budget_id"].asInt64());
+            title_=std::make_shared<std::string>(pJson["title"].asString());
         }
     }
     if(pJson.isMember("category"))
@@ -324,6 +465,38 @@ void UserExpenses::updateByJson(const Json::Value &pJson) noexcept(false)
         if(!pJson["date"].isNull())
         {
             date_=std::make_shared<std::string>(pJson["date"].asString());
+        }
+    }
+    if(pJson.isMember("budget_id"))
+    {
+        dirtyFlag_[6] = true;
+        if(!pJson["budget_id"].isNull())
+        {
+            budgetId_=std::make_shared<int64_t>((int64_t)pJson["budget_id"].asInt64());
+        }
+    }
+    if(pJson.isMember("created_at"))
+    {
+        dirtyFlag_[7] = true;
+        if(!pJson["created_at"].isNull())
+        {
+            createdAt_=std::make_shared<std::string>(pJson["created_at"].asString());
+        }
+    }
+    if(pJson.isMember("type"))
+    {
+        dirtyFlag_[8] = true;
+        if(!pJson["type"].isNull())
+        {
+            type_=std::make_shared<std::string>(pJson["type"].asString());
+        }
+    }
+    if(pJson.isMember("source_settlement_id"))
+    {
+        dirtyFlag_[9] = true;
+        if(!pJson["source_settlement_id"].isNull())
+        {
+            sourceSettlementId_=std::make_shared<int64_t>((int64_t)pJson["source_settlement_id"].asInt64());
         }
     }
 }
@@ -372,20 +545,25 @@ void UserExpenses::setUserId(const int64_t &pUserId) noexcept
     dirtyFlag_[1] = true;
 }
 
-const int64_t &UserExpenses::getValueOfBudgetId() const noexcept
+const std::string &UserExpenses::getValueOfTitle() const noexcept
 {
-    static const int64_t defaultValue = int64_t();
-    if(budgetId_)
-        return *budgetId_;
+    static const std::string defaultValue = std::string();
+    if(title_)
+        return *title_;
     return defaultValue;
 }
-const std::shared_ptr<int64_t> &UserExpenses::getBudgetId() const noexcept
+const std::shared_ptr<std::string> &UserExpenses::getTitle() const noexcept
 {
-    return budgetId_;
+    return title_;
 }
-void UserExpenses::setBudgetId(const int64_t &pBudgetId) noexcept
+void UserExpenses::setTitle(const std::string &pTitle) noexcept
 {
-    budgetId_ = std::make_shared<int64_t>(pBudgetId);
+    title_ = std::make_shared<std::string>(pTitle);
+    dirtyFlag_[2] = true;
+}
+void UserExpenses::setTitle(std::string &&pTitle) noexcept
+{
+    title_ = std::make_shared<std::string>(std::move(pTitle));
     dirtyFlag_[2] = true;
 }
 
@@ -450,6 +628,94 @@ void UserExpenses::setDate(std::string &&pDate) noexcept
     dirtyFlag_[5] = true;
 }
 
+const int64_t &UserExpenses::getValueOfBudgetId() const noexcept
+{
+    static const int64_t defaultValue = int64_t();
+    if(budgetId_)
+        return *budgetId_;
+    return defaultValue;
+}
+const std::shared_ptr<int64_t> &UserExpenses::getBudgetId() const noexcept
+{
+    return budgetId_;
+}
+void UserExpenses::setBudgetId(const int64_t &pBudgetId) noexcept
+{
+    budgetId_ = std::make_shared<int64_t>(pBudgetId);
+    dirtyFlag_[6] = true;
+}
+void UserExpenses::setBudgetIdToNull() noexcept
+{
+    budgetId_.reset();
+    dirtyFlag_[6] = true;
+}
+
+const std::string &UserExpenses::getValueOfCreatedAt() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(createdAt_)
+        return *createdAt_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &UserExpenses::getCreatedAt() const noexcept
+{
+    return createdAt_;
+}
+void UserExpenses::setCreatedAt(const std::string &pCreatedAt) noexcept
+{
+    createdAt_ = std::make_shared<std::string>(pCreatedAt);
+    dirtyFlag_[7] = true;
+}
+void UserExpenses::setCreatedAt(std::string &&pCreatedAt) noexcept
+{
+    createdAt_ = std::make_shared<std::string>(std::move(pCreatedAt));
+    dirtyFlag_[7] = true;
+}
+
+const std::string &UserExpenses::getValueOfType() const noexcept
+{
+    static const std::string defaultValue = std::string();
+    if(type_)
+        return *type_;
+    return defaultValue;
+}
+const std::shared_ptr<std::string> &UserExpenses::getType() const noexcept
+{
+    return type_;
+}
+void UserExpenses::setType(const std::string &pType) noexcept
+{
+    type_ = std::make_shared<std::string>(pType);
+    dirtyFlag_[8] = true;
+}
+void UserExpenses::setType(std::string &&pType) noexcept
+{
+    type_ = std::make_shared<std::string>(std::move(pType));
+    dirtyFlag_[8] = true;
+}
+
+const int64_t &UserExpenses::getValueOfSourceSettlementId() const noexcept
+{
+    static const int64_t defaultValue = int64_t();
+    if(sourceSettlementId_)
+        return *sourceSettlementId_;
+    return defaultValue;
+}
+const std::shared_ptr<int64_t> &UserExpenses::getSourceSettlementId() const noexcept
+{
+    return sourceSettlementId_;
+}
+void UserExpenses::setSourceSettlementId(const int64_t &pSourceSettlementId) noexcept
+{
+    sourceSettlementId_ = std::make_shared<int64_t>(pSourceSettlementId);
+    dirtyFlag_[9] = true;
+}
+void UserExpenses::setSourceSettlementIdToNull() noexcept
+{
+    sourceSettlementId_.reset();
+    dirtyFlag_[9] = true;
+}
+
 void UserExpenses::updateId(const uint64_t id)
 {
     id_ = std::make_shared<int64_t>(static_cast<int64_t>(id));
@@ -459,10 +725,14 @@ const std::vector<std::string> &UserExpenses::insertColumns() noexcept
 {
     static const std::vector<std::string> inCols={
         "user_id",
-        "budget_id",
+        "title",
         "category",
         "amount_cents",
-        "date"
+        "date",
+        "budget_id",
+        "created_at",
+        "type",
+        "source_settlement_id"
     };
     return inCols;
 }
@@ -482,9 +752,9 @@ void UserExpenses::outputArgs(drogon::orm::internal::SqlBinder &binder) const
     }
     if(dirtyFlag_[2])
     {
-        if(getBudgetId())
+        if(getTitle())
         {
-            binder << getValueOfBudgetId();
+            binder << getValueOfTitle();
         }
         else
         {
@@ -518,6 +788,50 @@ void UserExpenses::outputArgs(drogon::orm::internal::SqlBinder &binder) const
         if(getDate())
         {
             binder << getValueOfDate();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+    if(dirtyFlag_[6])
+    {
+        if(getBudgetId())
+        {
+            binder << getValueOfBudgetId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+    if(dirtyFlag_[7])
+    {
+        if(getCreatedAt())
+        {
+            binder << getValueOfCreatedAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+    if(dirtyFlag_[8])
+    {
+        if(getType())
+        {
+            binder << getValueOfType();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+    if(dirtyFlag_[9])
+    {
+        if(getSourceSettlementId())
+        {
+            binder << getValueOfSourceSettlementId();
         }
         else
         {
@@ -549,6 +863,22 @@ const std::vector<std::string> UserExpenses::updateColumns() const
     {
         ret.push_back(getColumnName(5));
     }
+    if(dirtyFlag_[6])
+    {
+        ret.push_back(getColumnName(6));
+    }
+    if(dirtyFlag_[7])
+    {
+        ret.push_back(getColumnName(7));
+    }
+    if(dirtyFlag_[8])
+    {
+        ret.push_back(getColumnName(8));
+    }
+    if(dirtyFlag_[9])
+    {
+        ret.push_back(getColumnName(9));
+    }
     return ret;
 }
 
@@ -567,9 +897,9 @@ void UserExpenses::updateArgs(drogon::orm::internal::SqlBinder &binder) const
     }
     if(dirtyFlag_[2])
     {
-        if(getBudgetId())
+        if(getTitle())
         {
-            binder << getValueOfBudgetId();
+            binder << getValueOfTitle();
         }
         else
         {
@@ -609,6 +939,50 @@ void UserExpenses::updateArgs(drogon::orm::internal::SqlBinder &binder) const
             binder << nullptr;
         }
     }
+    if(dirtyFlag_[6])
+    {
+        if(getBudgetId())
+        {
+            binder << getValueOfBudgetId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+    if(dirtyFlag_[7])
+    {
+        if(getCreatedAt())
+        {
+            binder << getValueOfCreatedAt();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+    if(dirtyFlag_[8])
+    {
+        if(getType())
+        {
+            binder << getValueOfType();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
+    if(dirtyFlag_[9])
+    {
+        if(getSourceSettlementId())
+        {
+            binder << getValueOfSourceSettlementId();
+        }
+        else
+        {
+            binder << nullptr;
+        }
+    }
 }
 Json::Value UserExpenses::toJson() const
 {
@@ -629,13 +1003,13 @@ Json::Value UserExpenses::toJson() const
     {
         ret["user_id"]=Json::Value();
     }
-    if(getBudgetId())
+    if(getTitle())
     {
-        ret["budget_id"]=(Json::Int64)getValueOfBudgetId();
+        ret["title"]=getValueOfTitle();
     }
     else
     {
-        ret["budget_id"]=Json::Value();
+        ret["title"]=Json::Value();
     }
     if(getCategory())
     {
@@ -661,6 +1035,38 @@ Json::Value UserExpenses::toJson() const
     {
         ret["date"]=Json::Value();
     }
+    if(getBudgetId())
+    {
+        ret["budget_id"]=(Json::Int64)getValueOfBudgetId();
+    }
+    else
+    {
+        ret["budget_id"]=Json::Value();
+    }
+    if(getCreatedAt())
+    {
+        ret["created_at"]=getValueOfCreatedAt();
+    }
+    else
+    {
+        ret["created_at"]=Json::Value();
+    }
+    if(getType())
+    {
+        ret["type"]=getValueOfType();
+    }
+    else
+    {
+        ret["type"]=Json::Value();
+    }
+    if(getSourceSettlementId())
+    {
+        ret["source_settlement_id"]=(Json::Int64)getValueOfSourceSettlementId();
+    }
+    else
+    {
+        ret["source_settlement_id"]=Json::Value();
+    }
     return ret;
 }
 
@@ -673,7 +1079,7 @@ Json::Value UserExpenses::toMasqueradedJson(
     const std::vector<std::string> &pMasqueradingVector) const
 {
     Json::Value ret;
-    if(pMasqueradingVector.size() == 6)
+    if(pMasqueradingVector.size() == 10)
     {
         if(!pMasqueradingVector[0].empty())
         {
@@ -699,9 +1105,9 @@ Json::Value UserExpenses::toMasqueradedJson(
         }
         if(!pMasqueradingVector[2].empty())
         {
-            if(getBudgetId())
+            if(getTitle())
             {
-                ret[pMasqueradingVector[2]]=(Json::Int64)getValueOfBudgetId();
+                ret[pMasqueradingVector[2]]=getValueOfTitle();
             }
             else
             {
@@ -741,6 +1147,50 @@ Json::Value UserExpenses::toMasqueradedJson(
                 ret[pMasqueradingVector[5]]=Json::Value();
             }
         }
+        if(!pMasqueradingVector[6].empty())
+        {
+            if(getBudgetId())
+            {
+                ret[pMasqueradingVector[6]]=(Json::Int64)getValueOfBudgetId();
+            }
+            else
+            {
+                ret[pMasqueradingVector[6]]=Json::Value();
+            }
+        }
+        if(!pMasqueradingVector[7].empty())
+        {
+            if(getCreatedAt())
+            {
+                ret[pMasqueradingVector[7]]=getValueOfCreatedAt();
+            }
+            else
+            {
+                ret[pMasqueradingVector[7]]=Json::Value();
+            }
+        }
+        if(!pMasqueradingVector[8].empty())
+        {
+            if(getType())
+            {
+                ret[pMasqueradingVector[8]]=getValueOfType();
+            }
+            else
+            {
+                ret[pMasqueradingVector[8]]=Json::Value();
+            }
+        }
+        if(!pMasqueradingVector[9].empty())
+        {
+            if(getSourceSettlementId())
+            {
+                ret[pMasqueradingVector[9]]=(Json::Int64)getValueOfSourceSettlementId();
+            }
+            else
+            {
+                ret[pMasqueradingVector[9]]=Json::Value();
+            }
+        }
         return ret;
     }
     LOG_ERROR << "Masquerade failed";
@@ -760,13 +1210,13 @@ Json::Value UserExpenses::toMasqueradedJson(
     {
         ret["user_id"]=Json::Value();
     }
-    if(getBudgetId())
+    if(getTitle())
     {
-        ret["budget_id"]=(Json::Int64)getValueOfBudgetId();
+        ret["title"]=getValueOfTitle();
     }
     else
     {
-        ret["budget_id"]=Json::Value();
+        ret["title"]=Json::Value();
     }
     if(getCategory())
     {
@@ -792,6 +1242,38 @@ Json::Value UserExpenses::toMasqueradedJson(
     {
         ret["date"]=Json::Value();
     }
+    if(getBudgetId())
+    {
+        ret["budget_id"]=(Json::Int64)getValueOfBudgetId();
+    }
+    else
+    {
+        ret["budget_id"]=Json::Value();
+    }
+    if(getCreatedAt())
+    {
+        ret["created_at"]=getValueOfCreatedAt();
+    }
+    else
+    {
+        ret["created_at"]=Json::Value();
+    }
+    if(getType())
+    {
+        ret["type"]=getValueOfType();
+    }
+    else
+    {
+        ret["type"]=Json::Value();
+    }
+    if(getSourceSettlementId())
+    {
+        ret["source_settlement_id"]=(Json::Int64)getValueOfSourceSettlementId();
+    }
+    else
+    {
+        ret["source_settlement_id"]=Json::Value();
+    }
     return ret;
 }
 
@@ -812,14 +1294,14 @@ bool UserExpenses::validateJsonForCreation(const Json::Value &pJson, std::string
         err="The user_id column cannot be null";
         return false;
     }
-    if(pJson.isMember("budget_id"))
+    if(pJson.isMember("title"))
     {
-        if(!validJsonOfField(2, "budget_id", pJson["budget_id"], err, true))
+        if(!validJsonOfField(2, "title", pJson["title"], err, true))
             return false;
     }
     else
     {
-        err="The budget_id column cannot be null";
+        err="The title column cannot be null";
         return false;
     }
     if(pJson.isMember("category"))
@@ -852,13 +1334,38 @@ bool UserExpenses::validateJsonForCreation(const Json::Value &pJson, std::string
         err="The date column cannot be null";
         return false;
     }
+    if(pJson.isMember("budget_id"))
+    {
+        if(!validJsonOfField(6, "budget_id", pJson["budget_id"], err, true))
+            return false;
+    }
+    if(pJson.isMember("created_at"))
+    {
+        if(!validJsonOfField(7, "created_at", pJson["created_at"], err, true))
+            return false;
+    }
+    else
+    {
+        err="The created_at column cannot be null";
+        return false;
+    }
+    if(pJson.isMember("type"))
+    {
+        if(!validJsonOfField(8, "type", pJson["type"], err, true))
+            return false;
+    }
+    if(pJson.isMember("source_settlement_id"))
+    {
+        if(!validJsonOfField(9, "source_settlement_id", pJson["source_settlement_id"], err, true))
+            return false;
+    }
     return true;
 }
 bool UserExpenses::validateMasqueradedJsonForCreation(const Json::Value &pJson,
                                                       const std::vector<std::string> &pMasqueradingVector,
                                                       std::string &err)
 {
-    if(pMasqueradingVector.size() != 6)
+    if(pMasqueradingVector.size() != 10)
     {
         err = "Bad masquerading vector";
         return false;
@@ -937,6 +1444,43 @@ bool UserExpenses::validateMasqueradedJsonForCreation(const Json::Value &pJson,
             return false;
         }
       }
+      if(!pMasqueradingVector[6].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[6]))
+          {
+              if(!validJsonOfField(6, pMasqueradingVector[6], pJson[pMasqueradingVector[6]], err, true))
+                  return false;
+          }
+      }
+      if(!pMasqueradingVector[7].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[7]))
+          {
+              if(!validJsonOfField(7, pMasqueradingVector[7], pJson[pMasqueradingVector[7]], err, true))
+                  return false;
+          }
+        else
+        {
+            err="The " + pMasqueradingVector[7] + " column cannot be null";
+            return false;
+        }
+      }
+      if(!pMasqueradingVector[8].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[8]))
+          {
+              if(!validJsonOfField(8, pMasqueradingVector[8], pJson[pMasqueradingVector[8]], err, true))
+                  return false;
+          }
+      }
+      if(!pMasqueradingVector[9].empty())
+      {
+          if(pJson.isMember(pMasqueradingVector[9]))
+          {
+              if(!validJsonOfField(9, pMasqueradingVector[9], pJson[pMasqueradingVector[9]], err, true))
+                  return false;
+          }
+      }
     }
     catch(const Json::LogicError &e)
     {
@@ -962,9 +1506,9 @@ bool UserExpenses::validateJsonForUpdate(const Json::Value &pJson, std::string &
         if(!validJsonOfField(1, "user_id", pJson["user_id"], err, false))
             return false;
     }
-    if(pJson.isMember("budget_id"))
+    if(pJson.isMember("title"))
     {
-        if(!validJsonOfField(2, "budget_id", pJson["budget_id"], err, false))
+        if(!validJsonOfField(2, "title", pJson["title"], err, false))
             return false;
     }
     if(pJson.isMember("category"))
@@ -982,13 +1526,33 @@ bool UserExpenses::validateJsonForUpdate(const Json::Value &pJson, std::string &
         if(!validJsonOfField(5, "date", pJson["date"], err, false))
             return false;
     }
+    if(pJson.isMember("budget_id"))
+    {
+        if(!validJsonOfField(6, "budget_id", pJson["budget_id"], err, false))
+            return false;
+    }
+    if(pJson.isMember("created_at"))
+    {
+        if(!validJsonOfField(7, "created_at", pJson["created_at"], err, false))
+            return false;
+    }
+    if(pJson.isMember("type"))
+    {
+        if(!validJsonOfField(8, "type", pJson["type"], err, false))
+            return false;
+    }
+    if(pJson.isMember("source_settlement_id"))
+    {
+        if(!validJsonOfField(9, "source_settlement_id", pJson["source_settlement_id"], err, false))
+            return false;
+    }
     return true;
 }
 bool UserExpenses::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
                                                     const std::vector<std::string> &pMasqueradingVector,
                                                     std::string &err)
 {
-    if(pMasqueradingVector.size() != 6)
+    if(pMasqueradingVector.size() != 10)
     {
         err = "Bad masquerading vector";
         return false;
@@ -1027,6 +1591,26 @@ bool UserExpenses::validateMasqueradedJsonForUpdate(const Json::Value &pJson,
       if(!pMasqueradingVector[5].empty() && pJson.isMember(pMasqueradingVector[5]))
       {
           if(!validJsonOfField(5, pMasqueradingVector[5], pJson[pMasqueradingVector[5]], err, false))
+              return false;
+      }
+      if(!pMasqueradingVector[6].empty() && pJson.isMember(pMasqueradingVector[6]))
+      {
+          if(!validJsonOfField(6, pMasqueradingVector[6], pJson[pMasqueradingVector[6]], err, false))
+              return false;
+      }
+      if(!pMasqueradingVector[7].empty() && pJson.isMember(pMasqueradingVector[7]))
+      {
+          if(!validJsonOfField(7, pMasqueradingVector[7], pJson[pMasqueradingVector[7]], err, false))
+              return false;
+      }
+      if(!pMasqueradingVector[8].empty() && pJson.isMember(pMasqueradingVector[8]))
+      {
+          if(!validJsonOfField(8, pMasqueradingVector[8], pJson[pMasqueradingVector[8]], err, false))
+              return false;
+      }
+      if(!pMasqueradingVector[9].empty() && pJson.isMember(pMasqueradingVector[9]))
+      {
+          if(!validJsonOfField(9, pMasqueradingVector[9], pJson[pMasqueradingVector[9]], err, false))
               return false;
       }
     }
@@ -1079,7 +1663,7 @@ bool UserExpenses::validJsonOfField(size_t index,
                 err="The " + fieldName + " column cannot be null";
                 return false;
             }
-            if(!pJson.isInt64())
+            if(!pJson.isString())
             {
                 err="Type error in the "+fieldName+" field";
                 return false;
@@ -1116,6 +1700,52 @@ bool UserExpenses::validJsonOfField(size_t index,
                 return false;
             }
             if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+            break;
+        case 6:
+            if(pJson.isNull())
+            {
+                return true;
+            }
+            if(!pJson.isInt64())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+            break;
+        case 7:
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+            break;
+        case 8:
+            if(pJson.isNull())
+            {
+                err="The " + fieldName + " column cannot be null";
+                return false;
+            }
+            if(!pJson.isString())
+            {
+                err="Type error in the "+fieldName+" field";
+                return false;
+            }
+            break;
+        case 9:
+            if(pJson.isNull())
+            {
+                return true;
+            }
+            if(!pJson.isInt64())
             {
                 err="Type error in the "+fieldName+" field";
                 return false;
@@ -1209,6 +1839,49 @@ void UserExpenses::getBudgetCategoriesByCategory(const DbClientPtr &clientPtr,
                     else
                     {
                         rcb(BudgetCategories(r[0]));
+                    }
+               }
+               >> ecb;
+}
+Settlements UserExpenses::getSettlements(const DbClientPtr &clientPtr) const {
+    static const std::string sql = "select * from settlements where id = ?";
+    Result r(nullptr);
+    {
+        auto binder = *clientPtr << sql;
+        binder << *sourceSettlementId_ << Mode::Blocking >>
+            [&r](const Result &result) { r = result; };
+        binder.exec();
+    }
+    if (r.size() == 0)
+    {
+        throw UnexpectedRows("0 rows found");
+    }
+    else if (r.size() > 1)
+    {
+        throw UnexpectedRows("Found more than one row");
+    }
+    return Settlements(r[0]);
+}
+
+void UserExpenses::getSettlements(const DbClientPtr &clientPtr,
+                                  const std::function<void(Settlements)> &rcb,
+                                  const ExceptionCallback &ecb) const
+{
+    static const std::string sql = "select * from settlements where id = ?";
+    *clientPtr << sql
+               << *sourceSettlementId_
+               >> [rcb = std::move(rcb), ecb](const Result &r){
+                    if (r.size() == 0)
+                    {
+                        ecb(UnexpectedRows("0 rows found"));
+                    }
+                    else if (r.size() > 1)
+                    {
+                        ecb(UnexpectedRows("Found more than one row"));
+                    }
+                    else
+                    {
+                        rcb(Settlements(r[0]));
                     }
                }
                >> ecb;

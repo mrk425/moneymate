@@ -115,13 +115,15 @@ def run(server):
                          400, "invalid_money")
             expect_error(request(base, "POST", ROUTE, expense("Lunch", "dining", 1200, "2026-02-30"), alice),
                          400, "invalid_date")
-            with_extra = dict(lunch_body, budget_id=1)
+            with_extra = dict(lunch_body, unexpected=1)
             expect_error(request(base, "POST", ROUTE, with_extra, alice), 400, "unknown_field")
 
             # Add.
             status, lunch = request(base, "POST", ROUTE, lunch_body, alice)
             assert status == 201, (status, lunch)
-            assert set(lunch) == {"id", "type", "title", "category", "amount_cents", "date", "created_at"}, lunch
+            assert set(lunch) == {"id", "type", "title", "category", "amount_cents", "date",
+                                  "created_at", "budget_id", "source_type"}, lunch
+            assert lunch["budget_id"] is None and lunch["source_type"] == "personal", lunch
             assert lunch["type"] == "expense", lunch
             assert (lunch["title"], lunch["category"], lunch["amount_cents"], lunch["date"]) == \
                 ("Lunch", "dining", 1200, "2026-11-05"), lunch
@@ -131,6 +133,21 @@ def run(server):
                                          expense("Coffee", "dining", 450, "2026-11-05"), bob)
             assert status == 201, (status, bob_coffee)
 
+            status, budget = request(base, "POST", "/api/v1/budgets", {
+                "name": "Monthly", "categories": [
+                    {"category": "dining", "planned_amount_cents": 20000},
+                    {"category": "other", "planned_amount_cents": 5000},
+                ],
+            }, alice)
+            assert status == 201, (status, budget)
+            status, lunch = request(base, "PUT", f"{ROUTE}/{lunch['id']}/budget", {
+                "category": "dining", "budget_id": budget["id"],
+            }, alice)
+            assert status == 200 and lunch["budget_id"] == budget["id"], (status, lunch)
+            expect_error(request(base, "PUT", f"{ROUTE}/{bob_coffee['id']}/budget", {
+                "category": "dining", "budget_id": budget["id"],
+            }, bob), 404, "budget_not_found")
+
             # List: newest first, only your own, paginated.
             status, listed = request(base, "GET", ROUTE, token=alice)
             assert status == 200, (status, listed)
@@ -139,6 +156,10 @@ def run(server):
             assert status == 200 and bob_listed["items"] == [bob_coffee], bob_listed
             status, page_two = request(base, "GET", ROUTE + "?page=2&page_size=1", token=alice)
             assert status == 200 and page_two["items"] == [rent], page_two
+            status, filtered = request(
+                base, "GET", f"{ROUTE}?budget_id={budget['id']}&month=2026-11&category=dining",
+                token=alice)
+            assert status == 200 and filtered["items"] == [lunch], filtered
             expect_error(request(base, "GET", ROUTE + "?page=0", token=alice), 400, "invalid_pagination")
 
             # Edit: only the owner; anyone else gets "not found".
@@ -175,6 +196,9 @@ def run(server):
             assert status == 201 and pay["type"] == "income" and pay["category"] == "income", (status, pay)
             status, carol_listed = request(base, "GET", ROUTE, token=carol)
             assert status == 200 and carol_listed["items"] == [pay], carol_listed
+            expect_error(request(base, "PUT", f"{ROUTE}/{pay['id']}/budget", {
+                "category": "other", "budget_id": None,
+            }, carol), 422, "income_cannot_be_budgeted")
         finally:
             stop(process)
 

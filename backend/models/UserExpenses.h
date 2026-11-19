@@ -40,6 +40,7 @@ namespace sqlite3
 {
 class BudgetCategories;
 class Budgets;
+class Settlements;
 class Users;
 
 class UserExpenses
@@ -49,10 +50,14 @@ class UserExpenses
     {
         static const std::string _id;
         static const std::string _user_id;
-        static const std::string _budget_id;
+        static const std::string _title;
         static const std::string _category;
         static const std::string _amount_cents;
         static const std::string _date;
+        static const std::string _budget_id;
+        static const std::string _created_at;
+        static const std::string _type;
+        static const std::string _source_settlement_id;
     };
 
     static const int primaryKeyNumber;
@@ -121,13 +126,14 @@ class UserExpenses
     ///Set the value of the column user_id
     void setUserId(const int64_t &pUserId) noexcept;
 
-    /**  For column budget_id  */
-    ///Get the value of the column budget_id, returns the default value if the column is null
-    const int64_t &getValueOfBudgetId() const noexcept;
+    /**  For column title  */
+    ///Get the value of the column title, returns the default value if the column is null
+    const std::string &getValueOfTitle() const noexcept;
     ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
-    const std::shared_ptr<int64_t> &getBudgetId() const noexcept;
-    ///Set the value of the column budget_id
-    void setBudgetId(const int64_t &pBudgetId) noexcept;
+    const std::shared_ptr<std::string> &getTitle() const noexcept;
+    ///Set the value of the column title
+    void setTitle(const std::string &pTitle) noexcept;
+    void setTitle(std::string &&pTitle) noexcept;
 
     /**  For column category  */
     ///Get the value of the column category, returns the default value if the column is null
@@ -155,8 +161,44 @@ class UserExpenses
     void setDate(const std::string &pDate) noexcept;
     void setDate(std::string &&pDate) noexcept;
 
+    /**  For column budget_id  */
+    ///Get the value of the column budget_id, returns the default value if the column is null
+    const int64_t &getValueOfBudgetId() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<int64_t> &getBudgetId() const noexcept;
+    ///Set the value of the column budget_id
+    void setBudgetId(const int64_t &pBudgetId) noexcept;
+    void setBudgetIdToNull() noexcept;
 
-    static size_t getColumnNumber() noexcept {  return 6;  }
+    /**  For column created_at  */
+    ///Get the value of the column created_at, returns the default value if the column is null
+    const std::string &getValueOfCreatedAt() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getCreatedAt() const noexcept;
+    ///Set the value of the column created_at
+    void setCreatedAt(const std::string &pCreatedAt) noexcept;
+    void setCreatedAt(std::string &&pCreatedAt) noexcept;
+
+    /**  For column type  */
+    ///Get the value of the column type, returns the default value if the column is null
+    const std::string &getValueOfType() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<std::string> &getType() const noexcept;
+    ///Set the value of the column type
+    void setType(const std::string &pType) noexcept;
+    void setType(std::string &&pType) noexcept;
+
+    /**  For column source_settlement_id  */
+    ///Get the value of the column source_settlement_id, returns the default value if the column is null
+    const int64_t &getValueOfSourceSettlementId() const noexcept;
+    ///Return a shared_ptr object pointing to the column const value, or an empty shared_ptr object if the column is null
+    const std::shared_ptr<int64_t> &getSourceSettlementId() const noexcept;
+    ///Set the value of the column source_settlement_id
+    void setSourceSettlementId(const int64_t &pSourceSettlementId) noexcept;
+    void setSourceSettlementIdToNull() noexcept;
+
+
+    static size_t getColumnNumber() noexcept {  return 10;  }
     static const std::string &getColumnName(size_t index) noexcept(false);
 
     Json::Value toJson() const;
@@ -171,6 +213,10 @@ class UserExpenses
     void getBudgetCategoriesByCategory(const drogon::orm::DbClientPtr &clientPtr,
                                        const std::function<void(BudgetCategories)> &rcb,
                                        const drogon::orm::ExceptionCallback &ecb) const;
+    Settlements getSettlements(const drogon::orm::DbClientPtr &clientPtr) const;
+    void getSettlements(const drogon::orm::DbClientPtr &clientPtr,
+                        const std::function<void(Settlements)> &rcb,
+                        const drogon::orm::ExceptionCallback &ecb) const;
     Budgets getBudgets(const drogon::orm::DbClientPtr &clientPtr) const;
     void getBudgets(const drogon::orm::DbClientPtr &clientPtr,
                     const std::function<void(Budgets)> &rcb,
@@ -196,10 +242,14 @@ class UserExpenses
     void updateId(const uint64_t id);
     std::shared_ptr<int64_t> id_;
     std::shared_ptr<int64_t> userId_;
-    std::shared_ptr<int64_t> budgetId_;
+    std::shared_ptr<std::string> title_;
     std::shared_ptr<std::string> category_;
     std::shared_ptr<int64_t> amountCents_;
     std::shared_ptr<std::string> date_;
+    std::shared_ptr<int64_t> budgetId_;
+    std::shared_ptr<std::string> createdAt_;
+    std::shared_ptr<std::string> type_;
+    std::shared_ptr<int64_t> sourceSettlementId_;
     struct MetaData
     {
         const std::string colName_;
@@ -211,7 +261,7 @@ class UserExpenses
         const bool notNull_;
     };
     static const std::vector<MetaData> metaData_;
-    bool dirtyFlag_[6]={ false };
+    bool dirtyFlag_[10]={ false };
   public:
     static const std::string &sqlForFindingByPrimaryKey()
     {
@@ -236,7 +286,7 @@ class UserExpenses
         }
         if(dirtyFlag_[2])
         {
-            sql += "budget_id,";
+            sql += "title,";
             ++parametersCount;
         }
         if(dirtyFlag_[3])
@@ -252,6 +302,30 @@ class UserExpenses
         if(dirtyFlag_[5])
         {
             sql += "date,";
+            ++parametersCount;
+        }
+        if(dirtyFlag_[6])
+        {
+            sql += "budget_id,";
+            ++parametersCount;
+        }
+        if(dirtyFlag_[7])
+        {
+            sql += "created_at,";
+            ++parametersCount;
+        }
+        if(dirtyFlag_[8])
+        {
+            sql += "type,";
+            ++parametersCount;
+        }
+        if(!dirtyFlag_[8])
+        {
+            needSelection=true;
+        }
+        if(dirtyFlag_[9])
+        {
+            sql += "source_settlement_id,";
             ++parametersCount;
         }
         if(parametersCount > 0)
@@ -283,6 +357,26 @@ class UserExpenses
 
         }
         if(dirtyFlag_[5])
+        {
+            sql.append("?,");
+
+        }
+        if(dirtyFlag_[6])
+        {
+            sql.append("?,");
+
+        }
+        if(dirtyFlag_[7])
+        {
+            sql.append("?,");
+
+        }
+        if(dirtyFlag_[8])
+        {
+            sql.append("?,");
+
+        }
+        if(dirtyFlag_[9])
         {
             sql.append("?,");
 

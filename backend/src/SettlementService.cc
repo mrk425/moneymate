@@ -6,6 +6,7 @@ and both users must belong to the group. Settlements never modify expense or spl
 #include "moneymate/SettlementService.h"
 
 #include "moneymate/Errors.h"
+#include "moneymate/BudgetService.h"
 #include "moneymate/GroupAuthorizationService.h"
 #include "moneymate/GroupRepository.h"
 #include "moneymate/SettlementRepository.h"
@@ -51,7 +52,12 @@ namespace moneymate
             throw DomainError(drogon::k422UnprocessableEntity, "sender_mismatch",
                               "The requester must be the settlement sender");
         }
-        const auto created = SettlementRepository().create(group_id, input);
+        if (input.budget_id)
+            BudgetService().requireCategory(requester_user_id, *input.budget_id, input.category);
+        const auto group = groups.findById(group_id);
+        if (!group)
+            throw DomainError(drogon::k404NotFound, "group_not_found", "Group not found");
+        const auto created = SettlementRepository().create(group_id, group->name, input);
         LOG_INFO << "settlement.recorded user_id=" << requester_user_id
                  << " group_id=" << group_id
                  << " settlement_id=" << created.id

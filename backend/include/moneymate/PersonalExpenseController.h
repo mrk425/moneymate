@@ -15,6 +15,9 @@ class PersonalExpenseController : public drogon::HttpController<PersonalExpenseC
                   drogon::Put, "moneymate::AuthFilter");
     ADD_METHOD_TO(PersonalExpenseController::remove, "/api/v1/personal-expenses/{expense_id}",
                   drogon::Delete, "moneymate::AuthFilter");
+    ADD_METHOD_TO(PersonalExpenseController::updateBudget,
+                  "/api/v1/personal-expenses/{expense_id}/budget", drogon::Put,
+                  "moneymate::AuthFilter");
     METHOD_LIST_END
 
     void list(const drogon::HttpRequestPtr& request,
@@ -27,6 +30,9 @@ class PersonalExpenseController : public drogon::HttpController<PersonalExpenseC
     void remove(const drogon::HttpRequestPtr& request,
                 std::function<void(const drogon::HttpResponsePtr&)>&& callback,
                 std::int64_t expense_id);
+    void updateBudget(const drogon::HttpRequestPtr& request,
+                      std::function<void(const drogon::HttpResponsePtr&)>&& callback,
+                      std::int64_t expense_id);
 };
 
 }  // namespace moneymate

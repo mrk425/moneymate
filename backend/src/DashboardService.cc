@@ -27,23 +27,23 @@ namespace moneymate
         }
 
         // Both date formats start with "YYYY-MM", so the first seven characters are the month.
-        std::int64_t personalTotalCents(std::int64_t user_id, const std::string &type, const std::string &month)
+        std::int64_t personalTotalCents(std::int64_t user_id,
+                                        const std::string &type,
+                                        const std::string &month,
+                                        bool settlement_derived = false)
         {
             const auto rows = Database::instance().client()->execSqlSync(
                 "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM user_expenses "
-                "WHERE user_id = ? AND type = ? AND substr(date, 1, 7) = ?",
-                user_id, type, month);
+                "WHERE user_id = ? AND type = ? AND substr(date, 1, 7) = ? "
+                "AND ((? = 1 AND source_settlement_id IS NOT NULL) OR "
+                "(? = 0 AND source_settlement_id IS NULL))",
+                user_id, type, month, settlement_derived ? 1 : 0, settlement_derived ? 1 : 0);
             return rows[0]["total"].as<std::int64_t>();
         }
 
         std::int64_t groupShareCents(std::int64_t user_id, const std::string &month)
         {
-            const auto rows = Database::instance().client()->execSqlSync(
-                "SELECT COALESCE(SUM(s.share_amount_cents), 0) AS total "
-                "FROM expense_splits s JOIN expenses e ON e.id = s.expense_id "
-                "WHERE s.user_id = ? AND substr(e.created_at, 1, 7) = ?",
-                user_id, month);
-            return rows[0]["total"].as<std::int64_t>();
+            return personalTotalCents(user_id, "expense", month, true);
         }
 
         std::optional<std::int64_t> budgetCents(std::int64_t user_id)

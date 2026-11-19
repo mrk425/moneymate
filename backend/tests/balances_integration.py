@@ -223,6 +223,27 @@ def run(server):
             assert net_balances(base, beta_token, group["id"]) == {
                 payer_id: 33, alpha_id: 0, beta_id: -33
             }
+            status, personal = request(base, "GET", "/api/v1/personal-expenses", token=alpha_token)
+            assert status == 200 and len(personal["items"]) == 1, (status, personal)
+            settlement_expense = personal["items"][0]
+            assert settlement_expense["source_type"] == "group_settlement", settlement_expense
+            assert settlement_expense["title"] == "Settlement: Shared Trip", settlement_expense
+            assert settlement_expense["category"] == "other" and settlement_expense["budget_id"] is None
+            assert settlement_expense["amount_cents"] == 33, settlement_expense
+            status, payer_personal = request(base, "GET", "/api/v1/personal-expenses", token=payer_token)
+            assert status == 200 and payer_personal["items"] == [], payer_personal
+            immutable_body = {
+                "title": "Changed", "category": "other", "amount_cents": 1,
+                "date": settlement_expense["date"],
+            }
+            expect_error(request(base, "PUT",
+                                 f"/api/v1/personal-expenses/{settlement_expense['id']}",
+                                 immutable_body, alpha_token),
+                         422, "settlement_expense_immutable")
+            expect_error(request(base, "DELETE",
+                                 f"/api/v1/personal-expenses/{settlement_expense['id']}",
+                                 token=alpha_token),
+                         422, "settlement_expense_immutable")
 
             status, created = request(base, "POST", settle_route,
                                       settlement(beta_id, payer_id, 33), beta_token)

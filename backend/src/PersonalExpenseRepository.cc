@@ -6,6 +6,8 @@ can only ever read, change, or delete their own rows.
 #include "moneymate/PersonalExpenseRepository.h"
 
 #include "moneymate/Database.h"
+#include "moneymate/BudgetAlertService.h"
+#include "moneymate/DashboardService.h"
 
 #include <drogon/orm/Result.h>
 
@@ -13,7 +15,9 @@ namespace moneymate
 {
     namespace
     {
-        constexpr const char *kColumns = "id, user_id, title, category, amount_cents, date, created_at, type";
+        constexpr const char *kColumns =
+            "id, user_id, title, category, amount_cents, date, created_at, type, "
+            "budget_id, source_settlement_id";
 
         PersonalExpenseRecord recordFromRow(const drogon::orm::Row &row)
         {
@@ -24,30 +28,70 @@ namespace moneymate
                     row["amount_cents"].as<std::int64_t>(),
                     row["date"].as<std::string>(),
                     row["created_at"].as<std::string>(),
-                    row["type"].as<std::string>()};
+                    row["type"].as<std::string>(),
+                    row["budget_id"].isNull()
+                        ? std::optional<std::int64_t>{}
+                        : std::optional<std::int64_t>{row["budget_id"].as<std::int64_t>()},
+                    row["source_settlement_id"].isNull()
+                        ? std::optional<std::int64_t>{}
+                        : std::optional<std::int64_t>{row["source_settlement_id"].as<std::int64_t>()}};
+        }
+
+        void evaluateAlert(const drogon::orm::DbClientPtr &client,
+                           const PersonalExpenseRecord &record)
+        {
+            if (record.type == "expense" && record.budget_id &&
+                record.date.size() >= 7 && record.date.substr(0, 7) == currentUtcMonth())
+            {
+                BudgetAlertService().evaluateCurrentMonth(
+                    client, record.user_id, *record.budget_id, record.category);
+            }
         }
     } // namespace
 
     PersonalExpenseRecord PersonalExpenseRepository::create(std::int64_t user_id,
                                                             const PersonalExpenseInput &input) const
     {
-        const auto rows = Database::instance().client()->execSqlSync(
-            std::string("INSERT INTO user_expenses(user_id, title, category, amount_cents, date, type, created_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) RETURNING ") +
+        auto transaction = Database::instance().transaction();
+        try
+        {
+        const auto rows = transaction->execSqlSync(
+            std::string("INSERT INTO user_expenses(user_id, title, category, amount_cents, date, type, "
+                        "budget_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, "
+                        "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) RETURNING ") +
                 kColumns,
-            user_id, input.title, input.category, input.amount_cents, input.date, input.type);
-        return recordFromRow(rows[0]);
+            user_id, input.title, input.category, input.amount_cents, input.date, input.type,
+            input.budget_id);
+        const auto created = recordFromRow(rows[0]);
+        evaluateAlert(transaction, created);
+        return created;
+        }
+        catch (...)
+        {
+            transaction->rollback();
+            throw;
+        }
     }
 
-    std::vector<PersonalExpenseRecord> PersonalExpenseRepository::listForUser(std::int64_t user_id,
-                                                                             std::int64_t page,
-                                                                             std::int64_t page_size) const
+    std::vector<PersonalExpenseRecord> PersonalExpenseRepository::listForUser(
+        std::int64_t user_id,
+        std::int64_t page,
+        std::int64_t page_size,
+        const PersonalExpenseFilter &filter) const
     {
         const auto offset = (page - 1) * page_size;
         const auto rows = Database::instance().client()->execSqlSync(
             std::string("SELECT ") + kColumns +
-                " FROM user_expenses WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT ? OFFSET ?",
-            user_id, page_size, offset);
+                " FROM user_expenses WHERE user_id = ? "
+                "AND (? = 0 OR budget_id = ?) "
+                "AND (? = '' OR substr(date, 1, 7) = ?) "
+                "AND (? = '' OR category = ?) "
+                "ORDER BY date DESC, id DESC LIMIT ? OFFSET ?",
+            user_id,
+            filter.budget_id.value_or(0), filter.budget_id.value_or(0),
+            filter.month.value_or(""), filter.month.value_or(""),
+            filter.category.value_or(""), filter.category.value_or(""),
+            page_size, offset);
         std::vector<PersonalExpenseRecord> expenses;
         expenses.reserve(rows.size());
         for (const auto &row : rows)
@@ -55,24 +99,112 @@ namespace moneymate
         return expenses;
     }
 
-    std::optional<PersonalExpenseRecord> PersonalExpenseRepository::update(
-        std::int64_t user_id, std::int64_t expense_id, const PersonalExpenseInput &input) const
+    std::optional<PersonalExpenseRecord> PersonalExpenseRepository::findForUser(
+        std::int64_t user_id, std::int64_t expense_id) const
     {
         const auto rows = Database::instance().client()->execSqlSync(
-            std::string("UPDATE user_expenses SET title = ?, category = ?, amount_cents = ?, date = ?, type = ? "
-                        "WHERE id = ? AND user_id = ? RETURNING ") +
-                kColumns,
-            input.title, input.category, input.amount_cents, input.date, input.type, expense_id, user_id);
+            std::string("SELECT ") + kColumns + " FROM user_expenses WHERE id = ? AND user_id = ?",
+            expense_id, user_id);
         if (rows.empty())
             return std::nullopt;
         return recordFromRow(rows[0]);
     }
 
+    std::optional<PersonalExpenseRecord> PersonalExpenseRepository::update(
+        std::int64_t user_id, std::int64_t expense_id, const PersonalExpenseInput &input) const
+    {
+        auto transaction = Database::instance().transaction();
+        try
+        {
+        const auto before_rows = transaction->execSqlSync(
+            std::string("SELECT ") + kColumns + " FROM user_expenses WHERE id = ? AND user_id = ?",
+            expense_id, user_id);
+        if (before_rows.empty())
+        {
+            transaction->rollback();
+            return std::nullopt;
+        }
+        const auto before = recordFromRow(before_rows[0]);
+        const auto rows = transaction->execSqlSync(
+            std::string("UPDATE user_expenses SET title = ?, category = ?, amount_cents = ?, date = ?, type = ?, "
+                        "budget_id = ? "
+                        "WHERE id = ? AND user_id = ? RETURNING ") +
+                kColumns,
+            input.title, input.category, input.amount_cents, input.date, input.type, input.budget_id,
+            expense_id, user_id);
+        const auto updated = recordFromRow(rows[0]);
+        evaluateAlert(transaction, before);
+        evaluateAlert(transaction, updated);
+        return updated;
+        }
+        catch (...)
+        {
+            transaction->rollback();
+            throw;
+        }
+    }
+
+    std::optional<PersonalExpenseRecord> PersonalExpenseRepository::updateBudgetLink(
+        std::int64_t user_id, std::int64_t expense_id, const BudgetLinkInput &input) const
+    {
+        auto transaction = Database::instance().transaction();
+        try
+        {
+        const auto before_rows = transaction->execSqlSync(
+            std::string("SELECT ") + kColumns + " FROM user_expenses WHERE id = ? AND user_id = ?",
+            expense_id, user_id);
+        if (before_rows.empty())
+        {
+            transaction->rollback();
+            return std::nullopt;
+        }
+        const auto before = recordFromRow(before_rows[0]);
+        const auto rows = transaction->execSqlSync(
+            std::string("UPDATE user_expenses SET category = ?, budget_id = ? "
+                        "WHERE id = ? AND user_id = ? AND type = 'expense' RETURNING ") +
+                kColumns,
+            input.category, input.budget_id, expense_id, user_id);
+        if (rows.empty())
+        {
+            transaction->rollback();
+            return std::nullopt;
+        }
+        const auto updated = recordFromRow(rows[0]);
+        evaluateAlert(transaction, before);
+        evaluateAlert(transaction, updated);
+        return updated;
+        }
+        catch (...)
+        {
+            transaction->rollback();
+            throw;
+        }
+    }
+
     bool PersonalExpenseRepository::remove(std::int64_t user_id, std::int64_t expense_id) const
     {
-        const auto result = Database::instance().client()->execSqlSync(
-            "DELETE FROM user_expenses WHERE id = ? AND user_id = ?", expense_id, user_id);
-        return result.affectedRows() == 1;
+        auto transaction = Database::instance().transaction();
+        try
+        {
+            const auto rows = transaction->execSqlSync(
+                std::string("SELECT ") + kColumns + " FROM user_expenses WHERE id = ? AND user_id = ?",
+                expense_id, user_id);
+            if (rows.empty())
+            {
+                transaction->rollback();
+                return false;
+            }
+            const auto before = recordFromRow(rows[0]);
+            transaction->execSqlSync(
+                "DELETE FROM user_expenses WHERE id = ? AND user_id = ?", expense_id, user_id);
+            evaluateAlert(transaction, before);
+            return true;
+        }
+        catch (...)
+        {
+            transaction->rollback();
+            throw;
+        }
     }
 
 } // namespace moneymate
