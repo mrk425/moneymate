@@ -29,6 +29,10 @@ namespace moneymate
         config.db_path = std::filesystem::absolute(envOr("MONEYMATE_DB_PATH", "data/moneymate.sqlite3"));
         config.upload_dir = std::filesystem::absolute(envOr("MONEYMATE_UPLOAD_DIR", "data/uploads/receipts"));
         config.migrations_dir = envOr("MONEYMATE_MIGRATIONS_DIR", (executable_dir / "migrations").string());
+        // Receipt-scanning Python worker (ocr_server.py + .venv_paddleocr/).
+        config.paddle_ocr_dir = std::filesystem::absolute(envOr("MONEYMATE_PADDLE_OCR_DIR", "paddle_ocr"));
+        // Scratch files for receipt scans; each is deleted once its scan responds.
+        config.scan_dir = std::filesystem::absolute(envOr("MONEYMATE_SCAN_DIR", "data/uploads/scans"));
         config.jwt_secret = envOr("MONEYMATE_JWT_SECRET", "");
         config.bind_host = envOr("MONEYMATE_BIND_HOST", "127.0.0.1");
         const std::string port = envOr("MONEYMATE_PORT", "8080");

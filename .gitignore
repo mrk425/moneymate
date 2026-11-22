@@ -6,6 +6,8 @@ backend/.env
 backend/.env.*
 !backend/.env.example
 backend/uploads/
+backend/paddle_ocr/.venv_paddleocr/
+__pycache__/
 .DS_Store
 *.sqlite
 *.sqlite3
