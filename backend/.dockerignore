@@ -5,3 +5,5 @@ vcpkg_installed
 uploads
 *.sqlite3
 *.db
+paddle_ocr/.venv_paddleocr
+**/__pycache__

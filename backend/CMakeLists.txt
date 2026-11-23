@@ -47,6 +47,8 @@ add_library(moneymate_core OBJECT
     src/DashboardService.cc
     src/SettlementService.cc
     src/ReceiptStorageService.cc
+    src/OcrWorker.cc
+    src/ReceiptParser.cc
     src/AuthFilter.cc
     src/AuthController.cc
     src/ProfileController.cc
@@ -60,6 +62,7 @@ add_library(moneymate_core OBJECT
     src/DashboardController.cc
     src/SettlementController.cc
     src/ReceiptController.cc
+    src/ReceiptScanController.cc
     src/HealthController.cc
     ${ORM_MODELS}
 )
@@ -105,6 +108,12 @@ if(BUILD_TESTING)
     target_link_libraries(budget_alerts_unit PRIVATE moneymate_core)
     add_executable(reports_unit tests/reports_test.cc)
     target_link_libraries(reports_unit PRIVATE moneymate_core)
+    add_executable(receipt_parser_unit tests/receipt_parser_test.cc)
+    target_link_libraries(receipt_parser_unit PRIVATE moneymate_core)
+    # Manual check only (needs the PaddleOCR venv + models), so it has no add_test:
+    #   ocr_worker_manual <paddle_ocr_dir> <image>
+    add_executable(ocr_worker_manual tests/ocr_worker_manual.cc)
+    target_link_libraries(ocr_worker_manual PRIVATE moneymate_core)
     add_test(NAME foundation_unit
         COMMAND foundation_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME groups_unit
@@ -131,6 +140,10 @@ if(BUILD_TESTING)
         COMMAND budget_alerts_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME reports_unit
         COMMAND reports_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME receipt_parser_unit COMMAND receipt_parser_unit)
+    add_test(NAME receipt_scan_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/receipt_scan_integration.py
+            $<TARGET_FILE:moneymate_server> ${CMAKE_CURRENT_SOURCE_DIR}/paddle_ocr)
     add_test(NAME backend_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py
             $<TARGET_FILE:moneymate_server>)
