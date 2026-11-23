@@ -38,7 +38,10 @@ add_library(moneymate_core OBJECT
     src/PersonalExpenseService.cc
     src/BudgetRepository.cc
     src/BudgetService.cc
+    src/NotificationRepository.cc
+    src/NotificationService.cc
     src/BudgetAlertService.cc
+    src/ReportService.cc
     src/SettlementRepository.cc
     src/BalanceService.cc
     src/DashboardService.cc
@@ -53,6 +56,8 @@ add_library(moneymate_core OBJECT
     src/ExpenseController.cc
     src/PersonalExpenseController.cc
     src/BudgetController.cc
+    src/NotificationController.cc
+    src/ReportController.cc
     src/BalanceController.cc
     src/DashboardController.cc
     src/SettlementController.cc
@@ -97,6 +102,12 @@ if(BUILD_TESTING)
     target_link_libraries(personal_expenses_unit PRIVATE moneymate_core)
     add_executable(budgets_unit tests/budgets_test.cc)
     target_link_libraries(budgets_unit PRIVATE moneymate_core)
+    add_executable(notifications_unit tests/notifications_test.cc)
+    target_link_libraries(notifications_unit PRIVATE moneymate_core)
+    add_executable(budget_alerts_unit tests/budget_alerts_test.cc)
+    target_link_libraries(budget_alerts_unit PRIVATE moneymate_core)
+    add_executable(reports_unit tests/reports_test.cc)
+    target_link_libraries(reports_unit PRIVATE moneymate_core)
     add_executable(receipt_parser_unit tests/receipt_parser_test.cc)
     target_link_libraries(receipt_parser_unit PRIVATE moneymate_core)
     # Manual check only (needs the PaddleOCR venv + models), so it has no add_test:
@@ -123,6 +134,12 @@ if(BUILD_TESTING)
         COMMAND personal_expenses_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME budgets_unit
         COMMAND budgets_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME notifications_unit
+        COMMAND notifications_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME budget_alerts_unit
+        COMMAND budget_alerts_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME reports_unit
+        COMMAND reports_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME receipt_parser_unit COMMAND receipt_parser_unit)
     add_test(NAME receipt_scan_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/receipt_scan_integration.py
@@ -159,5 +176,11 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME budgets_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/budgets_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME notifications_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/notifications_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME reports_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/reports_integration.py
             $<TARGET_FILE:moneymate_server>)
 endif()
