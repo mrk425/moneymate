@@ -583,3 +583,53 @@ struct RecurringExpenseTests {
         #expect(line.contains("2026"))
     }
 }
+
+@MainActor
+struct MonthEndReportTests {
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Toronto")!
+        return calendar
+    }()
+
+    private let documented = Data("""
+    {"month":"2026-11","income_cents":50000,"spent_cents":5700,"net_cents":44300,
+     "previous_month_spent_cents":90000,
+     "spending_by_category":[{"category":"groceries","amount_cents":3000},{"category":"dining","amount_cents":2700}],
+     "budgets":[{"period":"2026-11","budget_id":1,"budget_name":"Monthly plan",
+                 "categories":[{"category":"groceries","planned_amount_cents":2000,"actual_amount_cents":3000,
+                                "difference_cents":-1000},
+                               {"category":"other","planned_amount_cents":5000,"actual_amount_cents":0,
+                                "difference_cents":5000}],
+                 "totals":{"planned_amount_cents":7000,"actual_amount_cents":3000,"difference_cents":4000}}],
+     "groups":[{"group_id":1,"name":"Apartment","expense_count":1,"group_spent_cents":6000,"your_share_cents":3000,
+                "settlements_paid_cents":1500,"settlements_received_cents":0,"net_cents":500}]}
+    """.utf8)
+
+    @Test func decodesTheDocumentedReport() throws {
+        let report = try APIClient.decode(APIMonthEndReport.self, status: 200, data: documented)
+        #expect(report.spentCents == 5700 && report.netCents == 44300)
+        #expect(report.spendingByCategory.map(\.category) == ["groceries", "dining"])
+        #expect(report.budgets.first?.totals.category == nil)
+        #expect(report.budgets.first?.totals.differenceCents == 4000)
+        #expect(report.groups.first?.id == 1)
+    }
+
+    @Test func monthsStepAcrossYears() {
+        #expect(ReportMonth.shifted("2026-01", by: -1, calendar: calendar) == "2025-12")
+        #expect(ReportMonth.shifted("2026-12", by: 1, calendar: calendar) == "2027-01")
+        #expect(ReportMonth.shifted("nonsense", by: 1, calendar: calendar) == "nonsense")
+    }
+
+    @Test func wordingFollowsTheNumbers() throws {
+        let report = try APIClient.decode(APIMonthEndReport.self, status: 200, data: documented)
+        #expect(MonthEndReportText.spendingComparison(report).hasSuffix("less than last month"))
+        #expect(MonthEndReportText.share(3000, of: 6000) == 0.5)
+        #expect(MonthEndReportText.share(10, of: 0) == 0)
+        let budget = try #require(report.budgets.first)
+        #expect(MonthEndReportText.budgetStatus(budget.totals).hasPrefix("Under budget by"))
+        #expect(MonthEndReportText.overspentCategories(budget).map(\.category) == ["groceries"])
+        let group = try #require(report.groups.first)
+        #expect(MonthEndReportText.groupActivity(group).hasPrefix("1 expense · "))
+    }
+}

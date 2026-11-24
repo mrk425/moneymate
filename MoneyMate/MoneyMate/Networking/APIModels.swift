@@ -215,6 +215,94 @@ struct RecurringExpenseRequest: Encodable, Equatable {
     }
 }
 
+/// One budget's planned vs. actual for a month, from GET /api/v1/reports/{year}/{month} (ReportService.cc).
+struct APIBudgetReport: Decodable, Equatable {
+    struct Line: Decodable, Equatable {
+        /// Nil for the totals line.
+        let category: String?
+        let plannedAmountCents: Int64
+        let actualAmountCents: Int64
+        /// Planned minus actual; negative means over budget.
+        let differenceCents: Int64
+
+        enum CodingKeys: String, CodingKey {
+            case category
+            case plannedAmountCents = "planned_amount_cents"
+            case actualAmountCents = "actual_amount_cents"
+            case differenceCents = "difference_cents"
+        }
+    }
+
+    let period: String
+    let budgetId: Int64
+    let budgetName: String
+    let categories: [Line]
+    let totals: Line
+
+    enum CodingKeys: String, CodingKey {
+        case period, categories, totals
+        case budgetId = "budget_id"
+        case budgetName = "budget_name"
+    }
+}
+
+/// GET /api/v1/reports/month-end. Mirrors MonthEndReportService.cc; see backend/docs/month-end-report-api.md.
+struct APIMonthEndReport: Decodable, Equatable {
+    struct CategoryTotal: Decodable, Equatable {
+        let category: String
+        let amountCents: Int64
+
+        enum CodingKeys: String, CodingKey {
+            case category
+            case amountCents = "amount_cents"
+        }
+    }
+
+    struct GroupActivity: Decodable, Equatable, Identifiable {
+        let groupId: Int64
+        let name: String
+        let expenseCount: Int64
+        let groupSpentCents: Int64
+        let yourShareCents: Int64
+        let settlementsPaidCents: Int64
+        let settlementsReceivedCents: Int64
+        /// The current balance: positive means the user is owed.
+        let netCents: Int64
+
+        var id: Int64 { groupId }
+
+        enum CodingKeys: String, CodingKey {
+            case name
+            case groupId = "group_id"
+            case expenseCount = "expense_count"
+            case groupSpentCents = "group_spent_cents"
+            case yourShareCents = "your_share_cents"
+            case settlementsPaidCents = "settlements_paid_cents"
+            case settlementsReceivedCents = "settlements_received_cents"
+            case netCents = "net_cents"
+        }
+    }
+
+    /// "YYYY-MM".
+    let month: String
+    let incomeCents: Int64
+    let spentCents: Int64
+    let netCents: Int64
+    let previousMonthSpentCents: Int64
+    let spendingByCategory: [CategoryTotal]
+    let budgets: [APIBudgetReport]
+    let groups: [GroupActivity]
+
+    enum CodingKeys: String, CodingKey {
+        case month, budgets, groups
+        case incomeCents = "income_cents"
+        case spentCents = "spent_cents"
+        case netCents = "net_cents"
+        case previousMonthSpentCents = "previous_month_spent_cents"
+        case spendingByCategory = "spending_by_category"
+    }
+}
+
 struct APIPage<Item: Decodable>: Decodable {
     let items: [Item]
 }
