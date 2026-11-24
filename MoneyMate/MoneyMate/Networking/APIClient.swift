@@ -151,6 +151,29 @@ struct APIClient {
         try Self.requireSuccess(status: status, data: data)
     }
 
+    // MARK: - Recurring expenses
+
+    /// Not paginated: a student has a handful of recurring bills.
+    func recurringExpenses(token: String) async throws -> [APIRecurringExpense] {
+        let page: APIPage<APIRecurringExpense> = try await send("GET", "/api/v1/recurring-expenses", token: token)
+        return page.items
+    }
+
+    func createRecurringExpense(token: String, expense: RecurringExpenseRequest) async throws -> APIRecurringExpense {
+        try await send("POST", "/api/v1/recurring-expenses", body: expense, token: token)
+    }
+
+    func updateRecurringExpense(token: String, id: Int64,
+                                expense: RecurringExpenseRequest) async throws -> APIRecurringExpense {
+        try await send("PUT", "/api/v1/recurring-expenses/\(id)", body: expense, token: token)
+    }
+
+    func deleteRecurringExpense(token: String, id: Int64) async throws {
+        let request = try makeRequest("DELETE", "/api/v1/recurring-expenses/\(id)", token: token)
+        let (data, status) = try await perform(request)
+        try Self.requireSuccess(status: status, data: data)
+    }
+
     func balances(token: String, groupId: Int64) async throws -> APIBalances {
         try await send("GET", "/api/v1/groups/\(groupId)/balances", token: token)
     }

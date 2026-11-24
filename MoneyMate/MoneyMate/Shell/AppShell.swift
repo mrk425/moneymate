@@ -56,7 +56,8 @@ struct AppShell: View {
         case .budgets: BudgetsView()
         case .groups: GroupsView()
         case .settings: SettingsView()
-        case .recurring, .reports: ComingSoonView(section: section)
+        case .recurring: RecurringView()
+        case .reports: ComingSoonView(section: section)
         }
     }
 

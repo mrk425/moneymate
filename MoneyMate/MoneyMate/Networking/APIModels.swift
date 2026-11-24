@@ -177,6 +177,44 @@ struct PersonalExpenseRequest: Encodable, Equatable {
     }
 }
 
+/// A bill paid on a schedule. Mirrors RecurringExpenseService.cc; see backend/docs/recurring-expenses-api.md.
+struct APIRecurringExpense: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let title: String
+    let category: String
+    let amountCents: Int64
+    /// "weekly", "biweekly", "monthly" or "yearly".
+    let frequency: String
+    /// The first due date, "YYYY-MM-DD".
+    let startDate: String
+    /// Calculated by the server: the first due date on or after today.
+    let nextDueDate: String
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, category, frequency
+        case amountCents = "amount_cents"
+        case startDate = "start_date"
+        case nextDueDate = "next_due_date"
+        case createdAt = "created_at"
+    }
+}
+
+/// Body for registering or editing a recurring expense; an edit replaces every field.
+struct RecurringExpenseRequest: Encodable, Equatable {
+    let title: String
+    let category: String
+    let amountCents: Int64
+    let frequency: String
+    let startDate: String
+
+    enum CodingKeys: String, CodingKey {
+        case title, category, frequency
+        case amountCents = "amount_cents"
+        case startDate = "start_date"
+    }
+}
+
 struct APIPage<Item: Decodable>: Decodable {
     let items: [Item]
 }

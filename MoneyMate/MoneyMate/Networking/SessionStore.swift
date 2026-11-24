@@ -159,6 +159,26 @@ final class SessionStore {
         try await authorized { api, token in try await api.deletePersonalExpense(token: token, id: id) }
     }
 
+    // MARK: - Recurring expenses
+
+    func recurringExpenses() async throws -> [APIRecurringExpense] {
+        try await authorized { api, token in try await api.recurringExpenses(token: token) }
+    }
+
+    func createRecurringExpense(_ expense: RecurringExpenseRequest) async throws {
+        _ = try await authorized { api, token in try await api.createRecurringExpense(token: token, expense: expense) }
+    }
+
+    func updateRecurringExpense(id: Int64, _ expense: RecurringExpenseRequest) async throws {
+        _ = try await authorized { api, token in
+            try await api.updateRecurringExpense(token: token, id: id, expense: expense)
+        }
+    }
+
+    func deleteRecurringExpense(id: Int64) async throws {
+        try await authorized { api, token in try await api.deleteRecurringExpense(token: token, id: id) }
+    }
+
     func updateExpense(groupId: Int64, expenseId: Int64, expense: ExpenseCreateRequest) async throws {
         _ = try await authorized { api, token in
             try await api.updateExpense(token: token, groupId: groupId, expenseId: expenseId, expense: expense)

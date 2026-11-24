@@ -541,3 +541,45 @@ struct DashboardAnalyticsTests {
         #expect(derived.cashFlow.allSatisfy { $0.income == 0 && $0.expenses == 0 })
     }
 }
+
+@MainActor
+struct RecurringExpenseTests {
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Toronto")!
+        return calendar
+    }()
+
+    @Test func decodesTheDocumentedList() throws {
+        let body = Data("""
+        {"items":[{"id":3,"title":"Rent","category":"housing","amount_cents":90000,"frequency":"monthly",
+                   "start_date":"2026-09-01","next_due_date":"2026-12-01","created_at":"2026-11-23T23:10:00Z"}]}
+        """.utf8)
+        let page = try APIClient.decode(APIPage<APIRecurringExpense>.self, status: 200, data: body)
+        #expect(page.items == [APIRecurringExpense(id: 3, title: "Rent", category: "housing", amountCents: 90000,
+                                                   frequency: "monthly", startDate: "2026-09-01",
+                                                   nextDueDate: "2026-12-01", createdAt: "2026-11-23T23:10:00Z")])
+    }
+
+    @Test func requestSendsExactlyTheAcceptedFields() throws {
+        let data = try JSONEncoder().encode(RecurringExpenseRequest(
+            title: "Rent", category: "housing", amountCents: 90000, frequency: "monthly", startDate: "2026-09-01"))
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys) == ["title", "category", "amount_cents", "frequency", "start_date"])
+    }
+
+    @Test func frequenciesMatchTheBackend() {
+        #expect(RecurrenceFrequency.allCases.map(\.rawValue) == ["weekly", "biweekly", "monthly", "yearly"])
+        #expect(RecurrenceFrequency(serverName: "something-new") == .monthly)
+        #expect(RecurrenceFrequency.biweekly.title == "Every 2 weeks")
+    }
+
+    @Test func scheduleLineShowsFrequencyAndNextDueDate() {
+        let expense = APIRecurringExpense(id: 1, title: "Phone", category: "utilities", amountCents: 5500,
+                                          frequency: "biweekly", startDate: "2026-11-06",
+                                          nextDueDate: "2026-12-04", createdAt: "2026-11-23T00:00:00Z")
+        let line = RecurringSchedule.detail(expense, calendar: calendar)
+        #expect(line.hasPrefix("Every 2 weeks · Next due "))
+        #expect(line.contains("2026"))
+    }
+}
