@@ -631,4 +631,9 @@ namespace moneymate
         return value.asInt64();
     }
 
+    std::string validateCalendarDate(const std::string &text, const std::string &field)
+    {
+        return calendarDate(Json::Value(text), field);
+    }
+
 } // namespace moneymate

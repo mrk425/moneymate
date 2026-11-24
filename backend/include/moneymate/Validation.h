@@ -106,5 +106,7 @@ std::string validateEmail(const std::string& email);
 std::string validateName(const std::string& name);
 std::string validateUsername(const std::string& username, bool allow_generated = false);
 std::int64_t positiveCents(const Json::Value& value, const std::string& field);
+// Throws DomainError 400 invalid_date unless text is a real date written as YYYY-MM-DD.
+std::string validateCalendarDate(const std::string& text, const std::string& field);
 
 }  // namespace moneymate
