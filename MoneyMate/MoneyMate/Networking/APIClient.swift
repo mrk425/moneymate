@@ -151,6 +151,10 @@ struct APIClient {
         try Self.requireSuccess(status: status, data: data)
     }
 
+    func monthEndReport(token: String, month: String) async throws -> APIMonthEndReport {
+        try await send("GET", "/api/v1/reports/month-end?month=\(month)", token: token)
+    }
+
     // MARK: - Recurring expenses
 
     /// Not paginated: a student has a handful of recurring bills.

@@ -159,6 +159,10 @@ final class SessionStore {
         try await authorized { api, token in try await api.deletePersonalExpense(token: token, id: id) }
     }
 
+    func monthEndReport(month: String) async throws -> APIMonthEndReport {
+        try await authorized { api, token in try await api.monthEndReport(token: token, month: month) }
+    }
+
     // MARK: - Recurring expenses
 
     func recurringExpenses() async throws -> [APIRecurringExpense] {
