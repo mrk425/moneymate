@@ -3,6 +3,7 @@
 #include "moneymate/OcrWorker.h"
 #include "moneymate/ReceiptScanController.h"
 #include "moneymate/ReceiptStorageService.h"
+#include "moneymate/SettlementProofService.h"
 #include "moneymate/Token.h"
 
 #include <drogon/drogon.h>
@@ -22,6 +23,11 @@ int main(int argc, char **argv)
         const auto config = moneymate::Config::fromEnvironment(argv[0]);
         std::filesystem::create_directories(config.upload_dir);
         moneymate::ReceiptStorageService::configureRoot(config.upload_dir);
+        // Settlement proofs live in their own directory so a proof can never be served as a
+        // receipt, or the other way round.
+        const auto settlement_proof_dir = config.upload_dir / "settlement-proofs";
+        std::filesystem::create_directories(settlement_proof_dir);
+        moneymate::SettlementProofService::configureRoot(settlement_proof_dir);
         std::filesystem::create_directories(config.scan_dir);
         moneymate::ReceiptScanController::configureScanDir(config.scan_dir);
         moneymate::OcrWorker::configure(config.paddle_ocr_dir);

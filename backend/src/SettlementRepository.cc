@@ -84,6 +84,76 @@ namespace moneymate
         return settlements;
     }
 
+    std::optional<SettlementProofOwner> SettlementRepository::findProofOwner(
+        std::int64_t group_id, std::int64_t settlement_id) const
+    {
+        // group_id is part of the predicate so a settlement id from another group reads as
+        // missing rather than leaking across groups.
+        const auto rows = Database::instance().client()->execSqlSync(
+            "SELECT s.from_user, p.stored_name "
+            "FROM settlements s "
+            "LEFT JOIN settlement_proofs p ON p.settlement_id = s.id "
+            "WHERE s.id = ? AND s.group_id = ?",
+            settlement_id, group_id);
+        if (rows.empty())
+            return std::nullopt;
+        const auto &row = rows[0];
+        SettlementProofOwner owner{row["from_user"].as<std::int64_t>(), std::nullopt};
+        if (!row["stored_name"].isNull())
+            owner.stored_name = row["stored_name"].as<std::string>();
+        return owner;
+    }
+
+    std::optional<SettlementProofRecord> SettlementRepository::findProof(
+        std::int64_t group_id, std::int64_t settlement_id) const
+    {
+        const auto rows = Database::instance().client()->execSqlSync(
+            "SELECT p.stored_name, p.content_type "
+            "FROM settlement_proofs p "
+            "JOIN settlements s ON s.id = p.settlement_id "
+            "WHERE p.settlement_id = ? AND s.group_id = ?",
+            settlement_id, group_id);
+        if (rows.empty())
+            return std::nullopt;
+        return SettlementProofRecord{rows[0]["stored_name"].as<std::string>(),
+                                     rows[0]["content_type"].as<std::string>()};
+    }
+
+    std::optional<std::string> SettlementRepository::replaceProof(std::int64_t settlement_id,
+                                                                  const std::string &stored_name,
+                                                                  const std::string &content_type,
+                                                                  std::int64_t size_bytes,
+                                                                  std::int64_t uploaded_by) const
+    {
+        auto transaction = Database::instance().transaction();
+        try
+        {
+            // Read the old name inside the transaction so two concurrent uploads cannot both
+            // believe they replaced the same file.
+            const auto previous = transaction->execSqlSync(
+                "SELECT stored_name FROM settlement_proofs WHERE settlement_id = ?", settlement_id);
+            std::optional<std::string> replaced;
+            if (!previous.empty())
+                replaced = previous[0]["stored_name"].as<std::string>();
+
+            transaction->execSqlSync(
+                "INSERT INTO settlement_proofs(settlement_id, stored_name, content_type, "
+                "size_bytes, uploaded_by, uploaded_at) "
+                "VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) "
+                "ON CONFLICT(settlement_id) DO UPDATE SET "
+                "stored_name = excluded.stored_name, content_type = excluded.content_type, "
+                "size_bytes = excluded.size_bytes, uploaded_by = excluded.uploaded_by, "
+                "uploaded_at = excluded.uploaded_at",
+                settlement_id, stored_name, content_type, size_bytes, uploaded_by);
+            return replaced;
+        }
+        catch (...)
+        {
+            transaction->rollback();
+            throw;
+        }
+    }
+
     std::vector<MemberLedgerTotals> SettlementRepository::memberTotals(std::int64_t group_id) const
     {
         // Every sum is scoped to this group so other groups' ledgers never affect the result.

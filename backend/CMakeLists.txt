@@ -56,6 +56,7 @@ add_library(moneymate_core OBJECT
     src/DashboardService.cc
     src/SettlementService.cc
     src/ReceiptStorageService.cc
+    src/SettlementProofService.cc
     src/OcrWorker.cc
     src/ReceiptParser.cc
     src/AuthFilter.cc
