@@ -1,12 +1,3 @@
-//
-//  ReportsView.swift
-//  MoneyMate
-//
-//  Reports screen: the end-of-month report from GET /api/v1/reports/month-end.
-//  Income and spending, spending by category, budget performance and group activity,
-//  with arrows to step between months.
-//
-
 import SwiftUI
 
 struct ReportsView: View {
@@ -57,8 +48,6 @@ struct ReportsView: View {
     }
 }
 
-// MARK: - Layout
-
 private struct MonthStepper: View {
     let title: String
     let canGoForward: Bool
@@ -108,8 +97,6 @@ private struct EmptyNote: View {
             .foregroundStyle(Theme.secondaryText)
     }
 }
-
-// MARK: - Sections
 
 private struct OverviewCard: View {
     let report: APIMonthEndReport

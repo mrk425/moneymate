@@ -215,14 +215,11 @@ struct RecurringExpenseRequest: Encodable, Equatable {
     }
 }
 
-/// One budget's planned vs. actual for a month, from GET /api/v1/reports/{year}/{month} (ReportService.cc).
 struct APIBudgetReport: Decodable, Equatable {
     struct Line: Decodable, Equatable {
-        /// Nil for the totals line.
         let category: String?
         let plannedAmountCents: Int64
         let actualAmountCents: Int64
-        /// Planned minus actual; negative means over budget.
         let differenceCents: Int64
 
         enum CodingKeys: String, CodingKey {
@@ -246,7 +243,6 @@ struct APIBudgetReport: Decodable, Equatable {
     }
 }
 
-/// GET /api/v1/reports/month-end. Mirrors MonthEndReportService.cc; see backend/docs/month-end-report-api.md.
 struct APIMonthEndReport: Decodable, Equatable {
     struct CategoryTotal: Decodable, Equatable {
         let category: String
@@ -266,7 +262,6 @@ struct APIMonthEndReport: Decodable, Equatable {
         let yourShareCents: Int64
         let settlementsPaidCents: Int64
         let settlementsReceivedCents: Int64
-        /// The current balance: positive means the user is owed.
         let netCents: Int64
 
         var id: Int64 { groupId }
@@ -283,7 +278,6 @@ struct APIMonthEndReport: Decodable, Equatable {
         }
     }
 
-    /// "YYYY-MM".
     let month: String
     let incomeCents: Int64
     let spentCents: Int64

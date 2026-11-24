@@ -1,9 +1,3 @@
-/*
-This file builds the end-of-month report. Spending counts every expense entry dated in the month,
-including the entries created when the user settles a group debt, so the totals match the
-dashboard. Budget sections reuse ReportService; group balances reuse netBalanceCents.
-*/
-
 #include "moneymate/MonthEndReportService.h"
 
 #include "moneymate/BalanceService.h"
@@ -26,7 +20,6 @@ namespace moneymate
             return result;
         }
 
-        // Both date formats start with "YYYY-MM", so the first seven characters are the month.
         std::int64_t personalTotalCents(std::int64_t user_id, const std::string &type, const std::string &month)
         {
             const auto rows = Database::instance().client()->execSqlSync(
@@ -113,7 +106,7 @@ namespace moneymate
             }
             return items;
         }
-    } // namespace
+    }
 
     std::string previousMonth(const std::string &month)
     {
@@ -146,4 +139,4 @@ namespace moneymate
         return report;
     }
 
-} // namespace moneymate
+}

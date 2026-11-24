@@ -1,7 +1,3 @@
-/*
-This file handles the end-of-month report request and its optional month query parameter.
-*/
-
 #include "moneymate/MonthEndReportController.h"
 
 #include "moneymate/DashboardService.h"
@@ -32,4 +28,4 @@ namespace moneymate
         }
     }
 
-} // namespace moneymate
+}

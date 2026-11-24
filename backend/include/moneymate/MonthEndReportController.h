@@ -15,4 +15,4 @@ class MonthEndReportController : public drogon::HttpController<MonthEndReportCon
                 std::function<void(const drogon::HttpResponsePtr&)>&& callback);
 };
 
-}  // namespace moneymate
+}

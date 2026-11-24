@@ -151,9 +151,6 @@ struct APIClient {
         try Self.requireSuccess(status: status, data: data)
     }
 
-    // MARK: - Reports
-
-    /// The end-of-month report for a "YYYY-MM" month.
     func monthEndReport(token: String, month: String) async throws -> APIMonthEndReport {
         try await send("GET", "/api/v1/reports/month-end?month=\(month)", token: token)
     }

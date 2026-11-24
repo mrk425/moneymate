@@ -60,19 +60,16 @@ int main(int argc, char **argv)
         for (std::int64_t id = 1; id <= 3; ++id)
             insertUser(id);
 
-        // Groups: user 1 is in Apartment (with user 2) and Trip (alone, no activity), not in Other.
         sql("INSERT INTO groups(id, name, created_by, created_at) VALUES "
             "(1, 'Apartment', 1, '2026-09-01T00:00:00Z'), (2, 'Trip', 1, '2026-10-01T00:00:00Z'), "
             "(3, 'Other', 3, '2026-10-01T00:00:00Z')");
         sql("INSERT INTO group_members(group_id, user_id) VALUES (1, 1), (1, 2), (2, 1), (3, 3)");
-        // November: user 2 pays 60.00 split evenly. October: user 1 paid 40.00 split evenly.
         sql("INSERT INTO expenses(id, group_id, paid_by, title, amount_cents, created_at) VALUES "
             "(1, 1, 2, 'Groceries', 6000, '2026-11-03T15:00:00Z'), "
             "(2, 1, 1, 'Internet', 4000, '2026-10-20T15:00:00Z'), "
             "(3, 3, 3, 'Not yours', 9999, '2026-11-03T15:00:00Z')");
         sql("INSERT INTO expense_splits(expense_id, user_id, share_amount_cents) VALUES "
             "(1, 1, 3000), (1, 2, 3000), (2, 1, 2000), (2, 2, 2000), (3, 3, 9999)");
-        // User 1 settles 15.00 with user 2 in November, which also records a dining expense.
         sql("INSERT INTO settlements(id, group_id, from_user, to_user, amount_cents, created_at) VALUES "
             "(1, 1, 1, 2, 1500, '2026-11-12T18:00:00Z')");
 
@@ -103,14 +100,12 @@ int main(int argc, char **argv)
                     categories[1]["amount_cents"].asInt64() == 2700,
                 "spending by category is wrong or not largest first");
 
-        // Budgets: exactly the existing monthly budget report.
         require(report["budgets"].size() == 1, "expected one budget");
         require(report["budgets"][0] == moneymate::ReportService().monthly(1, 1, 2026, 11),
                 "budget section differs from the budget report");
         require(report["budgets"][0]["totals"]["actual_amount_cents"].asInt64() == 3000,
                 "only linked expenses count toward a budget");
 
-        // Groups: newest first, this month's activity only, and the same balance as the balances route.
         const auto &groups = report["groups"];
         require(groups.size() == 2, "expected only the user's two groups");
         require(groups[0]["name"].asString() == "Trip" && groups[0]["expense_count"].asInt64() == 0 &&

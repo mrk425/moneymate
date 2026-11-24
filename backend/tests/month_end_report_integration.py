@@ -1,5 +1,3 @@
-"""End-to-end checks for the end-of-month report route."""
-
 import socket
 import sys
 import tempfile
@@ -14,12 +12,10 @@ KEYS = {"month", "income_cents", "spent_cents", "net_cents", "previous_month_spe
 GROUP_KEYS = {"group_id", "name", "expense_count", "group_spent_cents", "your_share_cents",
               "settlements_paid_cents", "settlements_received_cents", "net_cents"}
 
-
 def created(result):
     status, body = result
     assert status == 201, (status, body)
     return body
-
 
 def report(base, token, month=None):
     status, body = request(base, "GET", ROUTE + (f"?month={month}" if month else ""), token=token)
@@ -28,7 +24,6 @@ def report(base, token, month=None):
     for group in body["groups"]:
         assert set(group) == GROUP_KEYS, group
     return body
-
 
 def run(server):
     now = datetime.now(timezone.utc)
@@ -102,7 +97,6 @@ def run(server):
             assert past["spent_cents"] == 0 and past["groups"][0]["expense_count"] == 0, past
         finally:
             stop(process)
-
 
 if __name__ == "__main__":
     run(sys.argv[1])
