@@ -111,6 +111,34 @@ namespace moneymate
             return category;
         }
 
+        // A real calendar date written exactly as YYYY-MM-DD, so dates sort correctly as text.
+        std::string calendarDate(const Json::Value &value, const std::string &field)
+        {
+            const DomainError invalid_date(drogon::k400BadRequest, "invalid_date",
+                                           field + " must be a real date written as YYYY-MM-DD");
+            if (!value.isString())
+                throw invalid_date;
+            const auto date = value.asString();
+            if (date.size() != 10 || date[4] != '-' || date[7] != '-')
+                throw invalid_date;
+            for (const auto index : {0, 1, 2, 3, 5, 6, 8, 9})
+            {
+                if (!std::isdigit(static_cast<unsigned char>(date[index])))
+                    throw invalid_date;
+            }
+            const int year = std::stoi(date.substr(0, 4));
+            const int month = std::stoi(date.substr(5, 2));
+            const int day = std::stoi(date.substr(8, 2));
+            const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+            constexpr int days_in_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+            if (year < 1900 || month < 1 || month > 12 || day < 1 ||
+                day > days_in_month[month - 1] + (month == 2 && leap ? 1 : 0))
+            {
+                throw invalid_date;
+            }
+            return date;
+        }
+
     } // namespace
 
     std::string validateName(const std::string &name)
@@ -448,6 +476,48 @@ namespace moneymate
                               "Every budget must include an other category");
         }
         return input;
+    }
+
+    const std::vector<std::string> &recurringFrequencies()
+    {
+        static const std::vector<std::string> frequencies{"weekly", "biweekly", "monthly", "yearly"};
+        return frequencies;
+    }
+
+    RecurringExpenseInput validateRecurringExpense(const Json::Value &json)
+    {
+        requireOnlyFields(json, {"title", "category", "amount_cents", "frequency", "start_date"});
+        if (!json.isMember("title") || !json["title"].isString())
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_title",
+                              "Title is required and must be a string");
+        }
+        auto title = trim(json["title"].asString());
+        if (title.empty() || title.size() > 100)
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_title",
+                              "Title must be 1 to 100 characters");
+        }
+
+        auto category = expenseCategory(json["category"]);
+
+        if (!json.isMember("amount_cents"))
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_money",
+                              "amount_cents must be positive integer cents");
+        }
+        const auto amount_cents = positiveCents(json["amount_cents"], "amount_cents");
+
+        const auto &frequencies = recurringFrequencies();
+        if (!json["frequency"].isString() ||
+            std::find(frequencies.begin(), frequencies.end(), json["frequency"].asString()) == frequencies.end())
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_frequency",
+                              "frequency must be one of: weekly, biweekly, monthly, yearly");
+        }
+
+        return {std::move(title), std::move(category), amount_cents, json["frequency"].asString(),
+                calendarDate(json["start_date"], "start_date")};
     }
 
     PersonalExpenseInput validatePersonalExpense(const Json::Value &json)

@@ -36,6 +36,8 @@ add_library(moneymate_core OBJECT
     src/ExpenseService.cc
     src/PersonalExpenseRepository.cc
     src/PersonalExpenseService.cc
+    src/RecurringExpenseRepository.cc
+    src/RecurringExpenseService.cc
     src/BudgetRepository.cc
     src/BudgetService.cc
     src/NotificationRepository.cc
@@ -55,6 +57,7 @@ add_library(moneymate_core OBJECT
     src/GroupController.cc
     src/ExpenseController.cc
     src/PersonalExpenseController.cc
+    src/RecurringExpenseController.cc
     src/BudgetController.cc
     src/NotificationController.cc
     src/ReportController.cc
@@ -100,6 +103,8 @@ if(BUILD_TESTING)
     target_link_libraries(dashboard_unit PRIVATE moneymate_core)
     add_executable(personal_expenses_unit tests/personal_expenses_test.cc)
     target_link_libraries(personal_expenses_unit PRIVATE moneymate_core)
+    add_executable(recurring_expenses_unit tests/recurring_expenses_test.cc)
+    target_link_libraries(recurring_expenses_unit PRIVATE moneymate_core)
     add_executable(budgets_unit tests/budgets_test.cc)
     target_link_libraries(budgets_unit PRIVATE moneymate_core)
     add_executable(notifications_unit tests/notifications_test.cc)
@@ -132,6 +137,8 @@ if(BUILD_TESTING)
         COMMAND dashboard_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME personal_expenses_unit
         COMMAND personal_expenses_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME recurring_expenses_unit
+        COMMAND recurring_expenses_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME budgets_unit
         COMMAND budgets_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME notifications_unit
@@ -173,6 +180,9 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME personal_expenses_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/personal_expenses_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME recurring_expenses_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/recurring_expenses_integration.py
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME budgets_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/budgets_integration.py

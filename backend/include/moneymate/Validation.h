@@ -56,6 +56,14 @@ struct PersonalExpenseInput {
     std::optional<std::int64_t> budget_id;
 };
 
+struct RecurringExpenseInput {
+    std::string title;
+    std::string category;   // one of personalExpenseCategories()
+    std::int64_t amount_cents;
+    std::string frequency;  // one of recurringFrequencies()
+    std::string start_date; // YYYY-MM-DD, the first due date
+};
+
 struct BudgetLinkInput {
     std::string category;
     std::optional<std::int64_t> budget_id;
@@ -87,6 +95,8 @@ ExpenseCreateInput validateExpenseCreate(const Json::Value& json);
 SettlementCreateInput validateSettlementCreate(const Json::Value& json);
 // Used for both creating and editing; an edit replaces every field.
 PersonalExpenseInput validatePersonalExpense(const Json::Value& json);
+RecurringExpenseInput validateRecurringExpense(const Json::Value& json);
+const std::vector<std::string>& recurringFrequencies();
 BudgetLinkInput validateBudgetLink(const Json::Value& json);
 BudgetInput validateBudget(const Json::Value& json);
 // Matches the iOS app's spending categories (TransactionCategory without income).
