@@ -52,6 +52,38 @@ namespace moneymate
         }
     }
 
+    std::vector<SettlementRecord> SettlementRepository::listForGroup(std::int64_t group_id,
+                                                                     std::int64_t page,
+                                                                     std::int64_t page_size) const
+    {
+        // Ordered to match the settlements_group_created_at index, so history stays cheap as a
+        // group accumulates settlements. The LEFT JOIN reports whether a proof photo exists
+        // without sending the file itself.
+        const auto rows = Database::instance().client()->execSqlSync(
+            "SELECT s.id, s.group_id, s.from_user, s.to_user, s.amount_cents, s.created_at, "
+            "       p.settlement_id IS NOT NULL AS has_proof "
+            "FROM settlements s "
+            "LEFT JOIN settlement_proofs p ON p.settlement_id = s.id "
+            "WHERE s.group_id = ? "
+            "ORDER BY s.created_at DESC, s.id DESC "
+            "LIMIT ? OFFSET ?",
+            group_id, page_size, (page - 1) * page_size);
+
+        std::vector<SettlementRecord> settlements;
+        settlements.reserve(rows.size());
+        for (const auto &row : rows)
+        {
+            settlements.push_back({row["id"].as<std::int64_t>(),
+                                   row["group_id"].as<std::int64_t>(),
+                                   row["from_user"].as<std::int64_t>(),
+                                   row["to_user"].as<std::int64_t>(),
+                                   row["amount_cents"].as<std::int64_t>(),
+                                   row["created_at"].as<std::string>(),
+                                   row["has_proof"].as<int>() != 0});
+        }
+        return settlements;
+    }
+
     std::vector<MemberLedgerTotals> SettlementRepository::memberTotals(std::int64_t group_id) const
     {
         // Every sum is scoped to this group so other groups' ledgers never affect the result.
