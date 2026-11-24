@@ -89,6 +89,7 @@ struct BudgetCategoryInput {
 struct BudgetInput {
     std::string name;
     std::vector<BudgetCategoryInput> categories;
+    std::optional<std::string> frequency;
 };
 
 struct SettlementCreateInput {

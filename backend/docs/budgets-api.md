@@ -1,6 +1,6 @@
 # Budgets API
 
-All routes require a bearer token. Budgets are reusable monthly plans and money is integer cents.
+All routes require a bearer token. Budgets are reusable weekly or monthly plans and money is integer cents.
 Users may own multiple budgets, but can read and change only their own.
 
 ## Request and response
@@ -9,7 +9,8 @@ Users may own multiple budgets, but can read and change only their own.
 
 ```json
 {
-  "name": "Monthly plan",
+  "name": "Weekly plan",
+  "frequency": "weekly",
   "categories": [
     { "category": "dining", "planned_amount_cents": 20000 },
     { "category": "other", "planned_amount_cents": 10000 }
@@ -20,7 +21,10 @@ Users may own multiple budgets, but can read and change only their own.
 Names are trimmed and 1–100 characters. Category keys are trimmed lowercase values from the
 app's expense categories. Every budget must contain `other`, categories cannot repeat, and every
 planned amount must be positive integer cents. A `PUT` replaces the name and complete category
-list in one transaction.
+list in one transaction. `frequency` is `weekly` or `monthly`; invalid values return
+`400 invalid_frequency`. New budgets default to monthly if it is omitted. An update without it
+keeps the current frequency. Every response includes the stored frequency. Weeks run Monday
+through Sunday in UTC. The overall limit is the sum of all category amounts, including `other`.
 
 ## Routes
 

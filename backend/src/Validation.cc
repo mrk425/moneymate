@@ -421,7 +421,7 @@ namespace moneymate
 
     BudgetInput validateBudget(const Json::Value &json)
     {
-        requireOnlyFields(json, {"name", "categories"});
+        requireOnlyFields(json, {"name", "categories", "frequency"});
         if (!json.isMember("name") || !json["name"].isString())
         {
             throw DomainError(drogon::k400BadRequest, "invalid_name",
@@ -435,6 +435,17 @@ namespace moneymate
         }
 
         BudgetInput input{validateName(json["name"].asString()), {}};
+        if (json.isMember("frequency"))
+        {
+            if (!json["frequency"].isString() ||
+                (json["frequency"].asString() != "weekly" &&
+                 json["frequency"].asString() != "monthly"))
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_frequency",
+                                  "frequency must be weekly or monthly");
+            }
+            input.frequency = json["frequency"].asString();
+        }
         std::unordered_set<std::string> seen;
         bool has_other = false;
         for (const auto &item : json["categories"])

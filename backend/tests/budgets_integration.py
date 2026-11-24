@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -70,11 +71,25 @@ def start(server, directory, port):
 def run(server):
     with tempfile.TemporaryDirectory(prefix="moneymate-budgets-integration-") as raw:
         directory = Path(raw)
+        migrations = Path(__file__).resolve().parents[1] / "database" / "migrations"
+        with sqlite3.connect(directory / "data.sqlite3") as db:
+            db.execute("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            for path in sorted(migrations.glob("*.sql")):
+                version = int(path.name.split("_", 1)[0])
+                if version >= 9:
+                    continue
+                db.executescript(path.read_text())
+                db.execute("INSERT INTO schema_migrations VALUES (?, '2026-01-01T00:00:00Z')", (version,))
+            db.execute("INSERT INTO users(id,name,email,username,password_hash,preferences,created_at) "
+                       "VALUES (99,'Legacy','legacy@example.com','legacy','unused','{}','2026-01-01T00:00:00Z')")
+            db.execute("INSERT INTO budgets(id,user_id,name) VALUES (999,99,'Legacy monthly')")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         process, base = start(server, directory, port)
         try:
+            with sqlite3.connect(directory / "data.sqlite3") as db:
+                assert db.execute("SELECT frequency FROM budgets WHERE id = 999").fetchone() == ("monthly",)
             alice = register(base, "Alice", "alice@example.com", "alice")
             bob = register(base, "Bob", "bob@example.com", "bob")
             payload = {"name": "Monthly plan", "categories": [
@@ -85,10 +100,13 @@ def run(server):
             missing_other = dict(payload, categories=payload["categories"][:1])
             expect_error(request(base, "POST", ROUTE, missing_other, alice),
                          422, "missing_other_category")
+            expect_error(request(base, "POST", ROUTE, dict(payload, frequency="daily"), alice),
+                         400, "invalid_frequency")
 
             status, created = request(base, "POST", ROUTE, payload, alice)
             assert status == 201, (status, created)
             assert created["name"] == "Monthly plan"
+            assert created["frequency"] == "monthly"
             assert [item["category"] for item in created["categories"]] == ["dining", "other"]
 
             status, listed = request(base, "GET", ROUTE, token=alice)
@@ -110,6 +128,13 @@ def run(server):
             assert status == 204 and body is None, (status, body)
             expect_error(request(base, "GET", f"{ROUTE}/{created['id']}", token=alice),
                          404, "budget_not_found")
+
+            status, weekly = request(base, "POST", ROUTE, dict(payload, frequency="weekly"), alice)
+            assert status == 201 and weekly["frequency"] == "weekly", (status, weekly)
+            status, updated = request(base, "PUT", f"{ROUTE}/{weekly['id']}", replacement, alice)
+            assert status == 200 and updated["frequency"] == "weekly", (status, updated)
+            status, listed = request(base, "GET", ROUTE, token=alice)
+            assert status == 200 and listed["items"] == [updated], listed
         finally:
             process.terminate()
             process.wait(timeout=5)

@@ -45,6 +45,7 @@ add_library(moneymate_core OBJECT
     src/GoalContributionService.cc
     src/BudgetRepository.cc
     src/BudgetService.cc
+    src/BudgetPeriod.cc
     src/NotificationRepository.cc
     src/NotificationService.cc
     src/BudgetAlertService.cc

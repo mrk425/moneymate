@@ -1,4 +1,5 @@
 #include "moneymate/BalanceService.h"
+#include "moneymate/BudgetPeriod.h"
 #include "moneymate/DashboardService.h"
 #include "moneymate/Database.h"
 #include "moneymate/Errors.h"
@@ -32,10 +33,12 @@ namespace
             id, name, "user" + std::to_string(id) + "@example.com", "person_" + std::to_string(id));
     }
 
-    std::int64_t insertBudget(std::int64_t user_id, const std::string &name)
+    std::int64_t insertBudget(std::int64_t user_id, const std::string &name,
+                              const std::string &frequency = "monthly")
     {
         const auto rows = moneymate::Database::instance().client()->execSqlSync(
-            "INSERT INTO budgets(user_id, name) VALUES (?, ?) RETURNING id", user_id, name);
+            "INSERT INTO budgets(user_id, name, frequency) VALUES (?, ?, ?) RETURNING id",
+            user_id, name, frequency);
         return rows[0]["id"].as<std::int64_t>();
     }
 
@@ -213,6 +216,23 @@ int main(int argc, char **argv)
                     summary["total_income_cents"].asInt64() == 5000,
                 "past month spending is wrong");
         require(summary["remaining_budget_cents"].asInt64() == 75000 - 7777, "past month remaining is wrong");
+
+        const auto weekly_before = summary["weekly_spent_cents"].asInt64();
+        const auto weekly = insertBudget(1, "Weekly", "weekly");
+        insertCategory(weekly, "other", 20000);
+        insertPersonalExpense(1, weekly, "other", 2000, moneymate::currentBudgetUtcDate());
+        summary = moneymate::DashboardService().summary(1, "2000-01");
+        const auto week = moneymate::currentWeek();
+        require(summary["week_start"].asString() == week.start &&
+                    summary["week_end"].asString() == week.end,
+                "dashboard week dates are wrong");
+        require(summary["weekly_spent_cents"].asInt64() == weekly_before + 2000 &&
+                    summary["weekly_budget_cents"].asInt64() == 20000 &&
+                    summary["weekly_remaining_budget_cents"].asInt64() == 18000 - weekly_before,
+                "weekly dashboard totals are wrong");
+        require(summary["budget_cents"].asInt64() == 75000 &&
+                    summary["remaining_budget_cents"].asInt64() == 75000 - 7777,
+                "weekly budget changed historical monthly totals");
 
         summary = moneymate::DashboardService().summary(3, current);
         require(summary["groups"].size() == 1 && summary["groups"][0]["net_cents"].asInt64() == -3000,

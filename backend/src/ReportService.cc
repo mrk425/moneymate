@@ -1,6 +1,7 @@
 #include "moneymate/ReportService.h"
 
 #include "moneymate/Database.h"
+#include "moneymate/BudgetPeriod.h"
 #include "moneymate/Errors.h"
 
 #include <iomanip>
@@ -27,24 +28,38 @@ std::int64_t checkedDifference(std::int64_t planned, std::int64_t actual) {
     return result;
 }
 
-Json::Value build(std::int64_t user_id, std::int64_t budget_id, const std::string& period) {
+Json::Value build(std::int64_t user_id, std::int64_t budget_id,
+                  const std::string& frequency, const std::string& period) {
     const auto client = Database::instance().client();
     const auto budget = client->execSqlSync(
-        "SELECT id, name FROM budgets WHERE id = ? AND user_id = ?", budget_id, user_id);
+        "SELECT id, name, frequency FROM budgets WHERE id = ? AND user_id = ?", budget_id, user_id);
     if (budget.empty()) {
         throw DomainError(drogon::k404NotFound, "budget_not_found", "Budget not found");
     }
-    const auto rows = client->execSqlSync(
+    if (budget[0]["frequency"].as<std::string>() != frequency) {
+        throw DomainError(drogon::k400BadRequest, "budget_period_mismatch",
+                          "The selected budget has a different frequency");
+    }
+    const auto sql = std::string(
         "SELECT c.category, c.planned_amount_cents, "
         "COALESCE(SUM(e.amount_cents), 0) AS actual_amount_cents "
         "FROM budget_categories c "
         "LEFT JOIN user_expenses e ON e.budget_id = c.budget_id AND e.category = c.category "
-        "AND e.user_id = ? AND e.type = 'expense' AND substr(e.date, 1, 7) = ? "
-        "WHERE c.budget_id = ? GROUP BY c.category, c.planned_amount_cents ORDER BY c.category",
-        user_id, period, budget_id);
+        "AND e.user_id = ? AND e.type = 'expense' ") +
+        (frequency == "weekly"
+             ? "AND substr(e.date, 1, 10) >= ? AND substr(e.date, 1, 10) < ? "
+             : "AND substr(e.date, 1, 7) = ? ") +
+        "WHERE c.budget_id = ? GROUP BY c.category, c.planned_amount_cents ORDER BY c.category";
+    const auto rows = frequency == "weekly"
+        ? client->execSqlSync(sql, user_id, period, weekForDate(period).next_start, budget_id)
+        : client->execSqlSync(sql, user_id, period, budget_id);
 
     Json::Value report(Json::objectValue);
     report["period"] = period;
+    if (frequency == "weekly") {
+        report["week_start"] = period;
+        report["week_end"] = weekForDate(period).end;
+    }
     report["budget_id"] = Json::Int64(budget_id);
     report["budget_name"] = budget[0]["name"].as<std::string>();
     report["categories"] = Json::Value(Json::arrayValue);
@@ -92,18 +107,29 @@ std::string reportPeriod(int year, int month) {
     return value.str();
 }
 
+std::string validateWeekStart(const std::string& week_start) {
+    try {
+        if (weekForDate(week_start).start == week_start) return week_start;
+    } catch (const DomainError&) {
+    }
+    throw DomainError(drogon::k400BadRequest, "invalid_week_start",
+                      "week_start must be a real Monday date in YYYY-MM-DD format");
+}
+
 Json::Value ReportService::monthly(std::int64_t user_id,
                                    std::int64_t budget_id,
                                    int year,
                                    int month) const {
-    return build(user_id, budget_id, reportPeriod(year, month));
+    return build(user_id, budget_id, "monthly", reportPeriod(year, month));
 }
 
-std::string ReportService::monthlyCsv(std::int64_t user_id,
-                                      std::int64_t budget_id,
-                                      int year,
-                                      int month) const {
-    const auto report = monthly(user_id, budget_id, year, month);
+Json::Value ReportService::weekly(std::int64_t user_id, std::int64_t budget_id,
+                                  const std::string& week_start) const {
+    return build(user_id, budget_id, "weekly", validateWeekStart(week_start));
+}
+
+namespace {
+std::string csvForReport(const Json::Value& report) {
     std::ostringstream csv;
     csv << "category,planned_amount_cents,actual_amount_cents,difference_cents\r\n";
     for (const auto& category : report["categories"]) {
@@ -117,6 +143,20 @@ std::string ReportService::monthlyCsv(std::int64_t user_id,
         << totals["actual_amount_cents"].asInt64() << ','
         << totals["difference_cents"].asInt64() << "\r\n";
     return csv.str();
+}
+}  // namespace
+
+std::string ReportService::monthlyCsv(std::int64_t user_id,
+                                      std::int64_t budget_id,
+                                      int year,
+                                      int month) const {
+    return csvForReport(monthly(user_id, budget_id, year, month));
+}
+
+std::string ReportService::weeklyCsv(std::int64_t user_id,
+                                     std::int64_t budget_id,
+                                     const std::string& week_start) const {
+    return csvForReport(weekly(user_id, budget_id, week_start));
 }
 
 }  // namespace moneymate

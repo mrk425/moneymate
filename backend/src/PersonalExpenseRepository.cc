@@ -7,6 +7,7 @@ can only ever read, change, or delete their own rows.
 
 #include "moneymate/Database.h"
 #include "moneymate/BudgetAlertService.h"
+#include "moneymate/BudgetPeriod.h"
 #include "moneymate/DashboardService.h"
 
 #include <drogon/orm/Result.h>
@@ -40,12 +41,17 @@ namespace moneymate
         void evaluateAlert(const drogon::orm::DbClientPtr &client,
                            const PersonalExpenseRecord &record)
         {
-            if (record.type == "expense" && record.budget_id &&
-                record.date.size() >= 7 && record.date.substr(0, 7) == currentUtcMonth())
-            {
-                BudgetAlertService().evaluateCurrentMonth(
-                    client, record.user_id, *record.budget_id, record.category);
-            }
+            if (record.type != "expense") return;
+            const auto alerts = BudgetAlertService();
+            if (record.budget_id)
+                alerts.evaluateForExpense(client, record.user_id, *record.budget_id,
+                                          record.category, record.date);
+            if (record.date.substr(0, 7) == currentUtcMonth())
+                alerts.evaluateOverall(client, record.user_id, "monthly");
+            const auto week = currentWeek();
+            if (record.date.substr(0, 10) >= week.start &&
+                record.date.substr(0, 10) < week.next_start)
+                alerts.evaluateOverall(client, record.user_id, "weekly");
         }
     } // namespace
 

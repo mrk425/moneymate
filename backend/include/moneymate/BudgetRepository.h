@@ -14,6 +14,7 @@ struct BudgetRecord {
     std::int64_t user_id;
     std::string name;
     std::vector<BudgetCategoryInput> categories;
+    std::string frequency;
 };
 
 enum class BudgetDeleteResult { Deleted, NotFound, InUse };

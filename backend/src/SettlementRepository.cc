@@ -40,9 +40,12 @@ namespace moneymate
                 settlement.created_at, input.budget_id, settlement.created_at, settlement.id);
             if (input.budget_id)
             {
-                BudgetAlertService().evaluateCurrentMonth(
-                    transaction, input.from_user_id, *input.budget_id, input.category);
+                BudgetAlertService().evaluateForExpense(
+                    transaction, input.from_user_id, *input.budget_id, input.category,
+                    settlement.created_at);
             }
+            BudgetAlertService().evaluateOverall(transaction, input.from_user_id, "monthly");
+            BudgetAlertService().evaluateOverall(transaction, input.from_user_id, "weekly");
             return settlement;
         }
         catch (...)

@@ -16,7 +16,8 @@ budget did, and what happened in each group. Requires a bearer token.
 - `previous_month_spent_cents`: `spent_cents` for the month before, for comparison.
 - `spending_by_category`: `spent_cents` split by category, largest first.
 - `budgets`: one entry per budget, exactly the response of `GET /api/v1/reports/{year}/{month}`
-  (see `reports-api.md`). Only expenses linked to that budget count toward it.
+  (see `reports-api.md`). Only monthly budgets appear, and only expenses linked to each budget
+  count toward it. Weekly budgets have a separate weekly report.
 - `groups`: every group the student is in, newest first. `expense_count`, `group_spent_cents`,
   `your_share_cents`, `settlements_paid_cents` and `settlements_received_cents` cover the month;
   `net_cents` is the current balance, calculated as in `GET /api/v1/groups/{group_id}/balances`.

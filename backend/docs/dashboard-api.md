@@ -25,9 +25,14 @@ remaining_budget_cents = budget_cents - total_spent_cents
   `month`. Income does not reduce spending or add to the budget.
 - `group_share_cents`: group settlements the student paid in `month`. Group expenses do not
   count as personal spending until the student settles; the recipient does not record income.
-- `budget_cents`: the sum of `planned_amount_cents` over all of the student's budget
-  categories. Budgets apply to every month. `null` when no budget is set.
+- `budget_cents`: the sum of `planned_amount_cents` over all monthly budget categories.
+  Monthly budgets apply to every month. `null` when no monthly budget is set.
 - `remaining_budget_cents`: `null` when no budget is set. Negative means over budget.
+- `week_start` and `week_end`: Monday and Sunday of the current UTC week, even when `month`
+  selects a historical month.
+- `weekly_spent_cents`: all expense entries dated in that week, including paid settlements and
+  unlinked expenses. `weekly_budget_cents` sums all weekly budget categories and is `null` when
+  there is no weekly budget. `weekly_remaining_budget_cents` is the difference, or `null`.
 - `groups`: every group the student is in, newest first, with their own `net_cents`
   calculated exactly as in `GET /api/v1/groups/{group_id}/balances` (positive: they are
   owed; negative: they owe). A settlement changes the balance and records spending for its sender.
@@ -44,6 +49,11 @@ remaining_budget_cents = budget_cents - total_spent_cents
   "total_income_cents": 120000,
   "budget_cents": 75000,
   "remaining_budget_cents": 60500,
+  "week_start": "2026-11-23",
+  "week_end": "2026-11-29",
+  "weekly_spent_cents": 5000,
+  "weekly_budget_cents": 20000,
+  "weekly_remaining_budget_cents": 15000,
   "groups": [
     { "group_id": 2, "name": "Trip", "net_cents": -3000 },
     { "group_id": 1, "name": "Apartment", "net_cents": 6000 }

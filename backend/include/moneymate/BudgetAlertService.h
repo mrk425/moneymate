@@ -9,10 +9,18 @@ namespace moneymate {
 
 class BudgetAlertService {
   public:
-    void evaluateCurrentMonth(const drogon::orm::DbClientPtr& client,
-                              std::int64_t user_id,
-                              std::int64_t budget_id,
-                              const std::string& category) const;
+    void evaluateCurrentPeriod(const drogon::orm::DbClientPtr& client,
+                               std::int64_t user_id,
+                               std::int64_t budget_id,
+                               const std::string& category) const;
+    void evaluateForExpense(const drogon::orm::DbClientPtr& client,
+                            std::int64_t user_id,
+                            std::int64_t budget_id,
+                            const std::string& category,
+                            const std::string& date) const;
+    void evaluateOverall(const drogon::orm::DbClientPtr& client,
+                         std::int64_t user_id,
+                         const std::string& frequency) const;
 };
 
 }  // namespace moneymate

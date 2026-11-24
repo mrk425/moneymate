@@ -28,6 +28,15 @@ std::int64_t budgetId(const drogon::HttpRequestPtr& request) {
     }
 }
 
+std::string weekStart(const drogon::HttpRequestPtr& request) {
+    const auto found = request->getParameters().find("week_start");
+    if (found == request->getParameters().end()) {
+        throw DomainError(drogon::k400BadRequest, "invalid_week_start",
+                          "week_start is required");
+    }
+    return validateWeekStart(found->second);
+}
+
 void respond(const std::function<void(const drogon::HttpResponsePtr&)>& callback,
              const std::function<drogon::HttpResponsePtr()>& handler) {
     try {
@@ -64,6 +73,30 @@ void ReportController::csv(const drogon::HttpRequestPtr& request,
                                 reportPeriod(year, month) + ".csv");
         response->setBody(ReportService().monthlyCsv(
             requesterId(request), selected_budget, year, month));
+        return response;
+    });
+}
+
+void ReportController::weeklyJson(const drogon::HttpRequestPtr& request,
+                                  std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+    respond(callback, [&] {
+        return jsonResponse(ReportService().weekly(requesterId(request), budgetId(request),
+                                                   weekStart(request)));
+    });
+}
+
+void ReportController::weeklyCsv(const drogon::HttpRequestPtr& request,
+                                 std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+    respond(callback, [&] {
+        const auto selected_budget = budgetId(request);
+        const auto start = weekStart(request);
+        auto response = drogon::HttpResponse::newHttpResponse();
+        response->setStatusCode(drogon::k200OK);
+        response->setContentTypeString("text/csv; charset=utf-8");
+        response->addHeader("Content-Disposition",
+                            "attachment; filename=budget-" + std::to_string(selected_budget) +
+                                "-week-" + start + ".csv");
+        response->setBody(ReportService().weeklyCsv(requesterId(request), selected_budget, start));
         return response;
     });
 }
