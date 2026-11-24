@@ -45,6 +45,7 @@ add_library(moneymate_core OBJECT
     src/BudgetAlertService.cc
     src/ReportService.cc
     src/MonthEndReportService.cc
+    src/SpendingService.cc
     src/SettlementRepository.cc
     src/BalanceService.cc
     src/DashboardService.cc
@@ -63,6 +64,7 @@ add_library(moneymate_core OBJECT
     src/NotificationController.cc
     src/ReportController.cc
     src/MonthEndReportController.cc
+    src/SpendingController.cc
     src/BalanceController.cc
     src/DashboardController.cc
     src/SettlementController.cc
@@ -117,6 +119,8 @@ if(BUILD_TESTING)
     target_link_libraries(budget_alerts_unit PRIVATE moneymate_core)
     add_executable(reports_unit tests/reports_test.cc)
     target_link_libraries(reports_unit PRIVATE moneymate_core)
+    add_executable(spending_by_category_unit tests/spending_by_category_test.cc)
+    target_link_libraries(spending_by_category_unit PRIVATE moneymate_core)
     add_executable(receipt_parser_unit tests/receipt_parser_test.cc)
     target_link_libraries(receipt_parser_unit PRIVATE moneymate_core)
     # Manual check only (needs the PaddleOCR venv + models), so it has no add_test:
@@ -153,6 +157,8 @@ if(BUILD_TESTING)
         COMMAND budget_alerts_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME reports_unit
         COMMAND reports_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME spending_by_category_unit
+        COMMAND spending_by_category_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME receipt_parser_unit COMMAND receipt_parser_unit)
     add_test(NAME receipt_scan_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/receipt_scan_integration.py
@@ -201,5 +207,8 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME reports_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/reports_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME spending_by_category_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/spending_by_category_integration.py
             $<TARGET_FILE:moneymate_server>)
 endif()
