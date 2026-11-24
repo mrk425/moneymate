@@ -111,6 +111,8 @@ if(BUILD_TESTING)
     target_link_libraries(suggested_settlements_unit PRIVATE moneymate_core)
     add_executable(receipts_unit tests/receipts_test.cc)
     target_link_libraries(receipts_unit PRIVATE moneymate_core)
+    add_executable(settlement_proof_unit tests/settlement_proof_test.cc)
+    target_link_libraries(settlement_proof_unit PRIVATE moneymate_core)
     add_executable(dashboard_unit tests/dashboard_test.cc)
     target_link_libraries(dashboard_unit PRIVATE moneymate_core)
     add_executable(personal_expenses_unit tests/personal_expenses_test.cc)
@@ -153,6 +155,8 @@ if(BUILD_TESTING)
         COMMAND suggested_settlements_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME receipts_unit
         COMMAND receipts_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME settlement_proof_unit
+        COMMAND settlement_proof_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME dashboard_unit
         COMMAND dashboard_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME personal_expenses_unit
@@ -199,6 +203,9 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME receipts_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/receipts_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME settlement_proof_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/settlement_proof_integration.py
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME shared_expenses_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_expenses_integration.py
