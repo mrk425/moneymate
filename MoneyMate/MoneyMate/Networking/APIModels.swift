@@ -446,13 +446,16 @@ struct APISuggestedSettlements: Decodable {
     }
 }
 
-struct APISettlement: Decodable {
+struct APISettlement: Decodable, Identifiable, Equatable {
     let id: Int64
     let groupId: Int64
     let fromUserId: Int64
     let toUserId: Int64
     let amountCents: Int64
     let createdAt: String
+    /// Whether a proof photo is stored for this settlement. The file itself is only
+    /// fetched when someone opens it.
+    let hasProof: Bool
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -461,6 +464,22 @@ struct APISettlement: Decodable {
         case toUserId = "to_user_id"
         case amountCents = "amount_cents"
         case createdAt = "created_at"
+        case hasProof = "has_proof"
+    }
+}
+
+/// POST /api/v1/groups/{id}/settlements/{id}/proof. Mirrors SettlementProofService.cc.
+struct APISettlementProof: Decodable {
+    let groupId: Int64
+    let settlementId: Int64
+    let contentType: String
+    let sizeBytes: Int
+
+    enum CodingKeys: String, CodingKey {
+        case groupId = "group_id"
+        case settlementId = "settlement_id"
+        case contentType = "content_type"
+        case sizeBytes = "size_bytes"
     }
 }
 

@@ -802,7 +802,7 @@ private struct SettleUpSheet: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            try await session.recordSettlement(groupId: groupId, settlement: SettlementCreateRequest(
+            _ = try await session.recordSettlement(groupId: groupId, settlement: SettlementCreateRequest(
                 fromUserId: senderId, toUserId: recipientId, amountCents: amountCents))
             await onRecorded()
             dismiss()

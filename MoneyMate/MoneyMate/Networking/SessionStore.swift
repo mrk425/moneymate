@@ -197,9 +197,26 @@ final class SessionStore {
         try await authorized { api, token in try await api.suggestedSettlements(token: token, groupId: groupId).items }
     }
 
-    func recordSettlement(groupId: Int64, settlement: SettlementCreateRequest) async throws {
-        _ = try await authorized { api, token in
+    func recordSettlement(groupId: Int64, settlement: SettlementCreateRequest) async throws -> APISettlement {
+        try await authorized { api, token in
             try await api.createSettlement(token: token, groupId: groupId, settlement: settlement)
+        }
+    }
+
+    func settlements(groupId: Int64) async throws -> [APISettlement] {
+        try await authorized { api, token in try await api.settlements(token: token, groupId: groupId) }
+    }
+
+    func uploadSettlementProof(groupId: Int64, settlementId: Int64, file: ReceiptFile) async throws {
+        _ = try await authorized { api, token in
+            try await api.uploadSettlementProof(token: token, groupId: groupId,
+                                                settlementId: settlementId, file: file)
+        }
+    }
+
+    func settlementProof(groupId: Int64, settlementId: Int64) async throws -> ReceiptFile {
+        try await authorized { api, token in
+            try await api.settlementProof(token: token, groupId: groupId, settlementId: settlementId)
         }
     }
 

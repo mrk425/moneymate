@@ -190,6 +190,39 @@ struct APIClient {
         try await send("POST", "/api/v1/groups/\(groupId)/settlements", body: settlement, token: token)
     }
 
+    /// Story #21: the group's settlement history, newest first.
+    func settlements(token: String, groupId: Int64) async throws -> [APISettlement] {
+        try await allPages("/api/v1/groups/\(groupId)/settlements", token: token)
+    }
+
+    /// Only the member who paid may attach a proof; the backend enforces it.
+    func uploadSettlementProof(token: String,
+                               groupId: Int64,
+                               settlementId: Int64,
+                               file: ReceiptFile) async throws -> APISettlementProof {
+        let request = try makeRequest(
+            "POST", "/api/v1/groups/\(groupId)/settlements/\(settlementId)/proof", token: token)
+        var multipart = request
+        let boundary = "MoneyMate-\(UUID().uuidString)"
+        multipart.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        multipart.httpBody = Self.multipartBody(file, boundary: boundary)
+        let (data, status) = try await perform(multipart)
+        return try Self.decode(APISettlementProof.self, status: status, data: data)
+    }
+
+    func settlementProof(token: String, groupId: Int64, settlementId: Int64) async throws -> ReceiptFile {
+        let path = "/api/v1/groups/\(groupId)/settlements/\(settlementId)/proof"
+        let request = try makeRequest("GET", path, token: token)
+        let (data, response) = try await performRaw(request)
+        try Self.requireSuccess(status: response.statusCode, data: data)
+        let contentType = response.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream"
+        let fileExtension = contentType.hasPrefix("application/pdf") ? "pdf"
+            : contentType.hasPrefix("image/png") ? "png" : "jpg"
+        return ReceiptFile(filename: "settlement-\(settlementId).\(fileExtension)",
+                           contentType: contentType,
+                           data: data)
+    }
+
     func uploadReceipt(token: String, groupId: Int64, expenseId: Int64, file: ReceiptFile) async throws -> APIReceipt {
         let request = try makeRequest("POST", "/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt", token: token)
         var multipart = request
