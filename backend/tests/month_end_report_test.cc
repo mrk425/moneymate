@@ -34,7 +34,9 @@ namespace
 
     std::int64_t netFromBalancesRoute(std::int64_t user_id, std::int64_t group_id)
     {
-        for (const auto &item : moneymate::BalanceService().list(user_id, group_id)["items"])
+        // Keep the response alive: looping over list(...)["items"] directly would read it after it is destroyed.
+        const auto balances = moneymate::BalanceService().list(user_id, group_id);
+        for (const auto &item : balances["items"])
         {
             if (item["user_id"].asInt64() == user_id)
                 return item["net_cents"].asInt64();
