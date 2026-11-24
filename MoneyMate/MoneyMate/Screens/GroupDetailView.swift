@@ -15,7 +15,7 @@ import UniformTypeIdentifiers
 
 struct GroupDetailView: View {
     private enum Sheet: Identifiable {
-        case addMember, addExpense, rename
+        case addMember, addExpense, rename, settlementHistory
         /// `recipientId` preselects who you paid (from a suggested payment); nil lets you choose.
         case settleUp(recipientId: Int64?)
         case expense(APIExpense)
@@ -26,6 +26,7 @@ struct GroupDetailView: View {
             case .addMember: "addMember"
             case .addExpense: "addExpense"
             case .rename: "rename"
+            case .settlementHistory: "settlementHistory"
             case .settleUp(let recipientId): "settleUp-\(recipientId.map(String.init) ?? "any")"
             case .expense(let expense): "expense-\(expense.id)"
             case .editExpense(let expense): "edit-expense-\(expense.id)"
@@ -152,6 +153,11 @@ struct GroupDetailView: View {
                 AddMemberSheet(groupId: group.id) { await load() }
             case .rename:
                 RenameGroupSheet(groupId: group.id, currentName: name) { await load() }
+            case .settlementHistory:
+                if let userId {
+                    SettlementHistorySheet(groupId: group.id, viewerId: userId,
+                                           displayName: displayName)
+                }
             case .addExpense:
                 if let userId {
                     AddExpenseSheet(groupId: group.id, payerId: userId, members: members) { await load() }
@@ -199,6 +205,13 @@ struct GroupDetailView: View {
             }
             .buttonStyle(PrimaryButtonStyle())
         }
+
+        Button {
+            sheet = .settlementHistory
+        } label: {
+            Label("Payment History", systemImage: "clock.arrow.circlepath")
+        }
+        .buttonStyle(PrimaryButtonStyle())
 
         if ownerId == userId {
             Button {
@@ -745,6 +758,10 @@ private struct SettleUpSheet: View {
     @State private var amount = ""
     @State private var errorMessage: String?
     @State private var isSaving = false
+    /// Story #21: an optional photo of the payment, attached once the settlement exists.
+    @State private var proofPhoto: PhotosPickerItem?
+    @State private var proof: ReceiptFile?
+    @State private var isReadingProof = false
 
     /// Whoever is owed the most comes first, as the likeliest person to pay.
     private var recipients: [APIBalance] {
@@ -762,11 +779,30 @@ private struct SettleUpSheet: View {
             } footer: {
                 Text("This records a payment you already made. It moves no money and can't be undone.")
             }
+
+            Section {
+                PhotosPicker(proof == nil ? "Add Proof Photo" : "Replace Proof Photo",
+                             selection: $proofPhoto, matching: .images)
+                    .disabled(isReadingProof)
+                if proof != nil {
+                    Button("Remove Photo", role: .destructive) {
+                        proof = nil
+                        proofPhoto = nil
+                    }
+                }
+            } header: {
+                Text("Proof")
+            } footer: {
+                Text(proofFooter)
+            }
         } onSave: {
             await save()
         }
         .onAppear(perform: prefill)
         .onChange(of: recipientId) { prefill() }
+        .onChange(of: proofPhoto) { _, item in
+            if let item { Task { await readProof(item) } }
+        }
     }
 
     private var myPayments: [APISuggestedSettlement] {
@@ -789,6 +825,33 @@ private struct SettleUpSheet: View {
         amount = suggestion > 0 ? Money.text(suggestion) : ""
     }
 
+    private var proofFooter: String {
+        if isReadingProof { return "Reading photo..." }
+        if proof != nil { return "The photo is uploaded once the payment is recorded." }
+        return "Optional. A screenshot or photo of the transfer, up to 5 MB."
+    }
+
+    /// Photos can be HEIC, which the backend refuses, so always send a JPEG.
+    private func readProof(_ item: PhotosPickerItem) async {
+        isReadingProof = true
+        defer { isReadingProof = false }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.8) else {
+                errorMessage = "That photo couldn't be read."
+                return
+            }
+            guard jpeg.count <= ReceiptFile.maxBytes else {
+                errorMessage = "That photo is larger than 5 MB."
+                return
+            }
+            proof = ReceiptFile(filename: "proof.jpg", contentType: "image/jpeg", data: jpeg)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     private func save() async {
         guard let recipientId else {
             errorMessage = "Choose who you paid."
@@ -802,10 +865,155 @@ private struct SettleUpSheet: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            _ = try await session.recordSettlement(groupId: groupId, settlement: SettlementCreateRequest(
-                fromUserId: senderId, toUserId: recipientId, amountCents: amountCents))
+            let settlement = try await session.recordSettlement(
+                groupId: groupId,
+                settlement: SettlementCreateRequest(fromUserId: senderId,
+                                                    toUserId: recipientId,
+                                                    amountCents: amountCents))
+            // The payment is already recorded, so a failed photo must not undo it or look
+            // like the settlement failed. Report it and keep the settlement.
+            if let proof {
+                do {
+                    try await session.uploadSettlementProof(groupId: groupId,
+                                                            settlementId: settlement.id,
+                                                            file: proof)
+                } catch {
+                    await onRecorded()
+                    errorMessage = "Payment recorded, but the photo didn't upload. "
+                        + "You can add it from Payment History."
+                    return
+                }
+            }
             await onRecorded()
             dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Settlement history
+
+/// Story #21: every payment recorded in this group, newest first, with its proof photo.
+private struct SettlementHistorySheet: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    let groupId: Int64
+    let viewerId: Int64
+    let displayName: (Int64) -> String
+
+    @State private var settlements: [APISettlement]?
+    @State private var errorMessage: String?
+    @State private var isWorking = false
+    @State private var previewURL: URL?
+    @State private var photoTarget: Int64?
+    @State private var photo: PhotosPickerItem?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let settlements {
+                    if settlements.isEmpty {
+                        ContentUnavailableView("No payments yet",
+                                               systemImage: "arrow.left.arrow.right",
+                                               description: Text("Settle up and it will show here."))
+                    } else {
+                        List(settlements) { row(for: $0) }
+                    }
+                } else if errorMessage == nil {
+                    ProgressView()
+                }
+                if let errorMessage {
+                    ContentUnavailableView("Couldn't load payments",
+                                           systemImage: "exclamationmark.triangle",
+                                           description: Text(errorMessage))
+                }
+            }
+            .navigationTitle("Payment History")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    if isWorking { ProgressView() } else { Button("Done") { dismiss() } }
+                }
+            }
+            .task { await load() }
+            .onChange(of: photo) { _, item in
+                if let item, let target = photoTarget { Task { await attach(item, to: target) } }
+            }
+            .quickLookPreview($previewURL)
+        }
+    }
+
+    @ViewBuilder
+    private func row(for settlement: APISettlement) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent(
+                "\(displayName(settlement.fromUserId)) paid \(displayName(settlement.toUserId))",
+                value: Money.decimal(settlement.amountCents).currency())
+            Text(settlement.createdAt.prefix(10))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if settlement.hasProof {
+                Button("View Proof") { Task { await viewProof(settlement.id) } }
+                    .font(.callout)
+                    .accessibilityIdentifier("settlement.proof.view.\(settlement.id)")
+            } else if settlement.fromUserId == viewerId {
+                // Only the member who paid may attach a proof, so only they see the button.
+                PhotosPicker("Add Proof", selection: $photo, matching: .images)
+                    .font(.callout)
+                    .simultaneousGesture(TapGesture().onEnded { photoTarget = settlement.id })
+                    .accessibilityIdentifier("settlement.proof.add.\(settlement.id)")
+            }
+        }
+        .disabled(isWorking)
+    }
+
+    private func load() async {
+        do {
+            settlements = try await session.settlements(groupId: groupId)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func viewProof(_ settlementId: Int64) async {
+        await work {
+            let file = try await session.settlementProof(groupId: groupId, settlementId: settlementId)
+            let url = FileManager.default.temporaryDirectory.appending(path: file.filename)
+            try file.data.write(to: url, options: [.atomic, .completeFileProtection])
+            previewURL = url
+        }
+    }
+
+    private func attach(_ item: PhotosPickerItem, to settlementId: Int64) async {
+        await work {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.8) else {
+                errorMessage = "That photo couldn't be read."
+                return
+            }
+            guard jpeg.count <= ReceiptFile.maxBytes else {
+                errorMessage = "That photo is larger than 5 MB."
+                return
+            }
+            try await session.uploadSettlementProof(
+                groupId: groupId,
+                settlementId: settlementId,
+                file: ReceiptFile(filename: "proof.jpg", contentType: "image/jpeg", data: jpeg))
+            photo = nil
+            photoTarget = nil
+            await load()
+        }
+    }
+
+    private func work(_ action: () async throws -> Void) async {
+        isWorking = true
+        defer { isWorking = false }
+        errorMessage = nil
+        do {
+            try await action()
         } catch {
             errorMessage = error.localizedDescription
         }
