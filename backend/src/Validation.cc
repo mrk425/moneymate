@@ -538,6 +538,31 @@ namespace moneymate
         return {std::move(name), target_amount_cents, calendarDate(json["target_date"], "target_date")};
     }
 
+    GoalContributionInput validateGoalContribution(const Json::Value &json)
+    {
+        requireOnlyFields(json, {"amount_cents", "date", "note"});
+        if (!json.isMember("amount_cents"))
+        {
+            throw DomainError(drogon::k400BadRequest, "invalid_money",
+                              "amount_cents must be positive integer cents");
+        }
+        const auto amount_cents = positiveCents(json["amount_cents"], "amount_cents");
+        auto date = calendarDate(json["date"], "date");
+
+        std::optional<std::string> note;
+        if (json.isMember("note") && !json["note"].isNull())
+        {
+            if (!json["note"].isString())
+                throw DomainError(drogon::k400BadRequest, "invalid_note", "note must be a string");
+            auto trimmed = trim(json["note"].asString());
+            if (trimmed.size() > 200)
+                throw DomainError(drogon::k400BadRequest, "invalid_note", "note must be at most 200 characters");
+            if (!trimmed.empty())
+                note = std::move(trimmed);
+        }
+        return {amount_cents, std::move(date), std::move(note)};
+    }
+
     PersonalExpenseInput validatePersonalExpense(const Json::Value &json)
     {
         requireOnlyFields(json, {"title", "category", "amount_cents", "date", "type", "budget_id"});

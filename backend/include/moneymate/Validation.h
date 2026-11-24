@@ -70,6 +70,12 @@ struct SavingsGoalInput {
     std::string target_date;  // YYYY-MM-DD
 };
 
+struct GoalContributionInput {
+    std::int64_t amount_cents;
+    std::string date;                 // YYYY-MM-DD
+    std::optional<std::string> note;  // trimmed; empty means no note
+};
+
 struct BudgetLinkInput {
     std::string category;
     std::optional<std::int64_t> budget_id;
@@ -105,6 +111,8 @@ RecurringExpenseInput validateRecurringExpense(const Json::Value& json);
 const std::vector<std::string>& recurringFrequencies();
 // Checks the fields only; whether a new goal's date is in the past is checked by SavingsGoalService.
 SavingsGoalInput validateSavingsGoal(const Json::Value& json);
+// Checks the fields only; whether the date is in the future is checked by GoalContributionService.
+GoalContributionInput validateGoalContribution(const Json::Value& json);
 BudgetLinkInput validateBudgetLink(const Json::Value& json);
 BudgetInput validateBudget(const Json::Value& json);
 // Matches the iOS app's spending categories (TransactionCategory without income).
