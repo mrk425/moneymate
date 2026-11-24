@@ -16,6 +16,13 @@ struct BudgetsView: View {
     var trend: [SpendingTrendPoint] = SampleData.spendingTrend
     var insights: [CategoryInsight] = SampleData.categoryInsights
 
+    @Environment(SessionStore.self) private var session
+
+    /// Story #9: unread 80% and 100% alerts written by BudgetAlertService. The rest of this
+    /// screen is still sample data, so these are loaded on their own.
+    @State private var alerts: [APINotification] = []
+    @State private var dismissing: Set<Int64> = []
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -25,6 +32,12 @@ struct BudgetsView: View {
                     actionTitle: "Add Budget"
                 ) {
                     // TODO: Present add-budget flow.
+                }
+
+                if !alerts.isEmpty {
+                    BudgetAlertsCard(alerts: alerts, dismissing: dismissing) { alert in
+                        Task { await dismiss(alert) }
+                    }
                 }
 
                 MonthPicker(title: overview.monthTitle)
@@ -49,6 +62,87 @@ struct BudgetsView: View {
             .padding(28)
         }
         .scrollIndicators(.hidden)
+        .task { await loadAlerts() }
+        .refreshable { await loadAlerts() }
+    }
+
+    /// A failure here leaves the rest of the screen usable, so it is deliberately silent:
+    /// an alert that cannot be fetched is not worth blocking the budgets on.
+    private func loadAlerts() async {
+        guard session.user != nil else { return }
+        let fetched = try? await session.notifications()
+        alerts = (fetched ?? []).filter { $0.isBudgetAlert && !$0.isRead }
+    }
+
+    private func dismiss(_ alert: APINotification) async {
+        dismissing.insert(alert.id)
+        defer { dismissing.remove(alert.id) }
+        do {
+            try await session.markNotificationRead(id: alert.id)
+            alerts.removeAll { $0.id == alert.id }
+        } catch {
+            // Keep the alert on screen; marking read is idempotent so a retry is safe.
+        }
+    }
+}
+
+// MARK: - Budget alerts
+
+/// Story #9: shows the unread budget threshold alerts above the budget itself, so someone
+/// who is about to overspend sees it before the numbers.
+private struct BudgetAlertsCard: View {
+    let alerts: [APINotification]
+    let dismissing: Set<Int64>
+    let onDismiss: (APINotification) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(alerts.count == 1 ? "Budget Alert" : "Budget Alerts")
+                .font(.headline)
+                .foregroundStyle(Theme.navy)
+
+            ForEach(alerts) { alert in
+                row(for: alert)
+                if alert.id != alerts.last?.id {
+                    Divider()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle()
+    }
+
+    @ViewBuilder
+    private func row(for alert: APINotification) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            CategoryIcon(systemName: isOverBudget(alert) ? "exclamationmark.octagon.fill"
+                                                         : "exclamationmark.triangle.fill",
+                         color: isOverBudget(alert) ? Theme.red : Theme.orange,
+                         size: 44)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(alert.message)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.navy)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(alert.createdAt.prefix(10))
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            Spacer(minLength: 8)
+            if dismissing.contains(alert.id) {
+                ProgressView()
+            } else {
+                Button("Dismiss") { onDismiss(alert) }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.purple)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("budget.alert.dismiss.\(alert.id)")
+            }
+        }
+    }
+
+    private func isOverBudget(_ alert: APINotification) -> Bool {
+        alert.type == APINotification.budgetReachedType
     }
 }
 
@@ -355,10 +449,12 @@ private struct InsightsCard: View {
 #Preview {
     BudgetsView()
         .background(Theme.background)
+        .environment(SessionStore(previewUser: .preview))
 }
 
 #Preview("Wide", traits: .fixedLayout(width: 940, height: 1400)) {
     BudgetsView()
         .background(Theme.background)
         .environment(\.horizontalSizeClass, .regular)
+        .environment(SessionStore(previewUser: .preview))
 }
