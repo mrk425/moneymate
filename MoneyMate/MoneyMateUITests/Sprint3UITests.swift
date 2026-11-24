@@ -1,0 +1,258 @@
+//
+//  Sprint3UITests.swift
+//  MoneyMateUITests
+//
+//  Drives the Sprint 3 screens against a running backend: budgets (#8), recurring (#10),
+//  savings goals (#12), the month-end report (#23) and spending by category (#26).
+//  Receipts (#17) need the system photo/file pickers, so LiveSprint3Tests covers them instead.
+//  Accounts and seed data are created over HTTP to keep each test short.
+//
+
+import XCTest
+
+extension BackendIntegrationUITests {
+
+    @MainActor
+    func testWeeklyBudgetShowsThisWeeksSpendingThenDeletes() async throws {
+        let (email, password) = try await freshAccount("Budget")
+        let account = try await apiLogIn(email: email, password: password)
+        // A dining bill due today posts at once and counts toward a dining limit without a link.
+        _ = try await api("POST", "/recurring-expenses",
+                          ["title": "Meal plan", "category": "dining", "amount_cents": 1500,
+                           "frequency": "monthly", "start_date": utcToday()], token: account.token)
+
+        let app = launchSignedIn(email: email, password: password)
+        openSection("Budgets", until: app.staticTexts["Set weekly or monthly limits and see how much is left"], in: app)
+        tapButton("Add Budget", in: app)
+
+        type("Week plan", into: app.textFields["Name (e.g. Fall term)"])
+        app.buttons["Weekly"].tap()
+        type("60", into: app.textFields["budget.amount.dining"])
+        let other = app.textFields["budget.amount.other"]
+        scrollUntilHittable(other, in: app)
+        type("20", into: other)
+        app.navigationBars.buttons["Save"].tap()
+
+        XCTAssertTrue(element(containing: "$65.00 left", in: app).waitForExistence(timeout: 15),
+                      "The weekly card should show $15 of $80 spent")
+        XCTAssertTrue(element(containing: "This week ·", in: app).exists)
+        XCTAssertTrue(element(containing: "$15.00 / $60.00", in: app).exists, "Dining row")
+
+        app.buttons["budget.edit.Week plan"].tap()
+        let delete = app.buttons["Delete Budget"]
+        scrollUntilHittable(delete, in: app)
+        delete.tap()
+        confirm("Delete", in: app)
+        XCTAssertTrue(element(containing: "No budgets yet", in: app).waitForExistence(timeout: 15))
+    }
+
+    @MainActor
+    func testRegisterRecurringBillAndSeeItPostedToTransactions() async throws {
+        let (email, password) = try await freshAccount("Bills")
+        let app = launchSignedIn(email: email, password: password)
+        openSection("Recurring", until: app.staticTexts["Rent, bills and subscriptions you pay on a schedule"], in: app)
+        tapButton("Add", in: app)
+
+        type("Streaming", into: app.textFields["Title (e.g. Rent)"])
+        type("16.99", into: app.textFields["Amount"])
+        app.navigationBars.buttons["Save"].tap()
+
+        XCTAssertTrue(element(containing: "Streaming", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(element(containing: "Monthly · Next due", in: app).exists)
+
+        // Due today, so the backend has already added it as a transaction.
+        // Rows are buttons, so the title is part of the row's label rather than its own text.
+        openSection("Transactions", until: app.staticTexts["Track and manage all your income and expenses"], in: app)
+        XCTAssertTrue(element(containing: "Streaming", in: app).waitForExistence(timeout: 15))
+    }
+
+    @MainActor
+    func testCreateSavingsGoalThenDeleteIt() async throws {
+        let (email, password) = try await freshAccount("Goals")
+        let app = launchSignedIn(email: email, password: password)
+        openSection("Goals", until: app.staticTexts["Save toward a laptop, a trip or an emergency fund"], in: app)
+        XCTAssertTrue(element(containing: "No savings goals yet", in: app).waitForExistence(timeout: 15))
+        tapButton("Add Goal", in: app)
+
+        type("Laptop", into: app.textFields["What are you saving for?"])
+        type("1500", into: app.textFields["Target amount"])
+        app.navigationBars.buttons["Save"].tap()
+
+        let card = element(containing: "of $1,500.00", in: app)
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        XCTAssertTrue(element(containing: "a week to reach it on time", in: app).exists)
+        XCTAssertTrue(element(containing: "days left", in: app).exists)
+
+        card.tap()
+        XCTAssertTrue(app.staticTexts["Still to save"].waitForExistence(timeout: 5))
+        let delete = app.buttons["Delete Goal"]
+        scrollUntilHittable(delete, in: app)
+        delete.tap()
+        confirm("Delete", in: app)
+        XCTAssertTrue(element(containing: "No savings goals yet", in: app).waitForExistence(timeout: 15))
+    }
+
+    @MainActor
+    func testReportsShowTheMonthAndSpendingForAnyRange() async throws {
+        let (email, password) = try await freshAccount("Reports")
+        let account = try await apiLogIn(email: email, password: password)
+        let today = localToday()
+        for (title, category, cents, date, type) in [("Pay", "income", 100000, today, "income"),
+                                                     ("Groceries", "groceries", 3000, today, "expense"),
+                                                     ("Earlier", "dining", 1000, "\(today.prefix(4))-01-15", "expense")] {
+            _ = try await api("POST", "/personal-expenses",
+                              ["title": title, "category": category, "amount_cents": cents, "date": date, "type": type],
+                              token: account.token)
+        }
+
+        let app = launchSignedIn(email: email, password: password)
+        openSection("Reports", until: app.staticTexts["Look back on your month"], in: app)
+        // Month-end report (#23).
+        XCTAssertTrue(element(containing: "$1,000.00", in: app).waitForExistence(timeout: 15), "Income")
+        XCTAssertTrue(element(containing: "$970.00", in: app).exists, "Net")
+
+        // Spending by category (#26), this month then this year.
+        let total = app.staticTexts["spending.total"]
+        scrollUntilHittable(total, in: app)
+        XCTAssertTrue(total.waitForExistence(timeout: 15))
+        XCTAssertEqual(total.label, "$30.00")
+
+        // In January the earlier entry falls in this month too, so the totals wouldn't differ.
+        guard !today.dropFirst(5).hasPrefix("01") else { return }
+        let range = app.buttons["spending.range"]
+        scrollUntilHittable(range, in: app)
+        range.tap()
+        app.buttons["This year"].tap()
+        XCTAssertTrue(waitForLabel(total, "$40.00"), "This year includes the January entry")
+    }
+
+    /// Custom split autofill: with $30 typed for one of four people, the other three get
+    /// (100 - 30) / 3 each without typing anything, and that is what the backend records.
+    @MainActor
+    func testCustomSplitFillsInTheRestEqually() async throws {
+        let suffix = "\(Int(Date().timeIntervalSince1970))"
+        let password = "correct horse battery"
+        let ownerEmail = "splitter\(suffix)@example.com"
+        let groupName = "Split \(suffix)"
+        let owner = try await apiRegister(name: "Splitter \(suffix)", email: ownerEmail, password: password)
+        let group = try await api("POST", "/groups", ["name": groupName], token: owner.token)
+        let groupId = try XCTUnwrap(group["id"] as? Int)
+        var friends: [APIAccount] = []
+        for name in ["Bea", "Cam", "Dev"] {
+            let email = "\(name.lowercased())\(suffix)@example.com"
+            friends.append(try await apiRegister(name: "\(name) \(suffix)", email: email, password: password))
+            _ = try await api("POST", "/groups/\(groupId)/members", ["email": email], token: owner.token)
+        }
+
+        let app = launchSignedIn(email: ownerEmail, password: password)
+        openGroups(app)
+        openGroup(app, named: groupName, memberCount: 4)
+        tapButton("Add Expense", in: app)
+        type("Groceries", into: app.textFields["Title"])
+        type("100", into: app.textFields["Amount"])
+        app.buttons["Custom"].tap()
+
+        let mine = app.textFields["split.amount.\(owner.id)"]
+        XCTAssertTrue(mine.waitForExistence(timeout: 5))
+        XCTAssertEqual(mine.placeholderValue, "25.00", "Nothing typed yet: an equal quarter each")
+        type("30", into: mine)
+        let others = friends.map { app.textFields["split.amount.\($0.id)"] }
+        XCTAssertEqual(others.map(\.placeholderValue), ["23.34", "23.33", "23.33"])
+        app.buttons["Save"].tap()
+        XCTAssertTrue(element(containing: "Groceries", in: app).waitForExistence(timeout: 15))
+
+        let expenses = try await api("GET", "/groups/\(groupId)/expenses", nil, token: owner.token)
+        let expense = try XCTUnwrap((expenses["items"] as? [[String: Any]])?.first)
+        let splits = try XCTUnwrap(expense["splits"] as? [[String: Any]])
+        let shares = Dictionary(uniqueKeysWithValues: splits.compactMap { split -> (Int, Int)? in
+            guard let id = split["user_id"] as? Int, let cents = split["share_amount_cents"] as? Int else { return nil }
+            return (id, cents)
+        })
+        XCTAssertEqual(shares, [owner.id: 3000, friends[0].id: 2334, friends[1].id: 2333, friends[2].id: 2333])
+    }
+
+    // MARK: - Helpers
+
+    @MainActor
+    private func freshAccount(_ name: String) async throws -> (String, String) {
+        let suffix = "\(Int(Date().timeIntervalSince1970))\(Int.random(in: 100...999))"
+        let email = "\(name.lowercased())\(suffix)@example.com"
+        let password = "correct horse battery"
+        _ = try await apiRegister(name: "\(name) Tester", email: email, password: password)
+        return (email, password)
+    }
+
+    @MainActor
+    private func apiLogIn(email: String, password: String) async throws -> APIAccount {
+        let body = try await api("POST", "/auth/login", ["email": email, "password": password])
+        let user = try XCTUnwrap(body["user"] as? [String: Any])
+        return APIAccount(id: try XCTUnwrap(user["id"] as? Int), token: try XCTUnwrap(body["token"] as? String))
+    }
+
+    @MainActor
+    private func launchSignedIn(email: String, password: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITestsDisablePasswordAutoFill"]
+        app.launch()
+        signOutIfNeeded(app)
+        logIn(app, email: email, password: password)
+        do { try waitForSignedIn(app) } catch { XCTFail("\(error)") }
+        return app
+    }
+
+    /// Opens a section from the tab bar (or its More list) on iPhone, or the sidebar on iPad.
+    @MainActor
+    private func openSection(_ title: String, until marker: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<6 where !marker.exists {
+            if dismissSavePasswordPrompt() { continue }
+            if app.tabBars.firstMatch.exists {
+                let tab = app.tabBars.buttons[title]
+                let moreRow = app.cells.staticTexts[title]
+                if tab.exists {
+                    tab.tap()
+                } else if moreRow.exists {
+                    moreRow.tap()
+                } else {
+                    app.tabBars.buttons["More"].tap()
+                }
+            } else {
+                app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.tap()
+            }
+            _ = marker.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(marker.waitForExistence(timeout: 5), "\(title) did not open")
+    }
+
+    @MainActor
+    private func element(containing text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    @MainActor
+    private func confirm(_ label: String, in app: XCUIApplication) {
+        // The confirmation dialog's button; the sheet's own "Delete …" button has a longer label.
+        let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+    }
+
+    @MainActor
+    private func waitForLabel(_ element: XCUIElement, _ label: String) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+        return XCTWaiter().wait(for: [expectation], timeout: 15) == .completed
+    }
+
+    /// The backend's "today" is UTC; recurring bills post when due on that day.
+    private func utcToday() -> String { day(in: TimeZone(identifier: "UTC")!) }
+
+    /// The app builds its month and date ranges in the device's time zone.
+    private func localToday() -> String { day(in: .current) }
+
+    private func day(in zone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: .now)
+    }
+}
