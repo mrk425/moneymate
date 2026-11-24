@@ -106,9 +106,22 @@ int main(int argc, char **argv)
         require(laptop["id"].asInt64() > 0 && laptop["name"].asString() == "New laptop" &&
                     laptop["target_amount_cents"].asInt64() == 150000 &&
                     laptop["target_date"].asString() == "2027-04-30" && laptop["created_at"].isString() &&
-                    laptop.size() == 5,
+                    laptop.size() == 12,
                 "created goal has wrong fields: " + laptop.toStyledString());
+        // A new goal starts with nothing saved: 157 days left means 23 weeks, so 150000 / 23 rounded up.
+        require(laptop["saved_cents"].asInt64() == 0 && laptop["remaining_cents"].asInt64() == 150000 &&
+                    laptop["percent_complete"].asInt64() == 0 && !laptop["is_complete"].asBool() &&
+                    laptop["contribution_count"].asInt64() == 0 && laptop["days_left"].asInt64() == 157 &&
+                    laptop["weekly_needed_cents"].asInt64() == 6522,
+                "new goal progress is wrong: " + laptop.toStyledString());
+        require(moneymate::daysBetween("2026-11-24", "2027-04-30") == 157 &&
+                    moneymate::daysBetween("2026-11-24", "2026-11-24") == 0 &&
+                    moneymate::daysBetween("2026-11-24", "2026-11-23") == -1 &&
+                    moneymate::daysBetween("2028-02-28", "2028-03-01") == 2,
+                "daysBetween is wrong");
         const auto today_goal = service.create(1, goal("Concert", 8000, "2026-11-24"));
+        require(today_goal["days_left"].asInt64() == 0 && today_goal["weekly_needed_cents"].asInt64() == 8000,
+                "a goal due today needs everything now");
         expectError([&] { service.create(1, goal("Too late", 8000, "2026-11-23")); },
                     drogon::k422UnprocessableEntity, "target_date_in_past");
         const auto trip = service.create(1, goal("Trip", 60000, "2026-12-20"));

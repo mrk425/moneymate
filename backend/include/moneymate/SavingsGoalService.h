@@ -1,6 +1,7 @@
 #pragma once
 
 #include "moneymate/RecurringExpenseService.h"
+#include "moneymate/SavingsGoalRepository.h"
 #include "moneymate/Validation.h"
 
 #include <json/json.h>
@@ -9,6 +10,12 @@
 #include <string>
 
 namespace moneymate {
+
+// Whole days from `from` to `to` (both YYYY-MM-DD); negative when `to` is earlier.
+std::int64_t daysBetween(const std::string& from, const std::string& to);
+
+// A goal with its progress fields, as of `today`. See docs/savings-goals-api.md.
+Json::Value savingsGoalJson(const SavingsGoalRecord& record, const std::string& today);
 
 class SavingsGoalService {
   public:

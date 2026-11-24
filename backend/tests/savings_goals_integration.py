@@ -9,7 +9,8 @@ from pathlib import Path
 from personal_expenses_integration import expect_error, register, request, start, stop
 
 ROUTE = "/api/v1/savings-goals"
-KEYS = {"id", "name", "target_amount_cents", "target_date", "created_at"}
+KEYS = {"id", "name", "target_amount_cents", "target_date", "created_at", "saved_cents", "remaining_cents",
+        "percent_complete", "is_complete", "contribution_count", "days_left", "weekly_needed_cents"}
 
 
 def goal(name, target, date):
@@ -80,8 +81,9 @@ def run(server):
             expect_error(request(base, "PUT", f"{ROUTE}/999999", edited_body, alice), 404, "goal_not_found")
             status, edited = request(base, "PUT", f"{ROUTE}/{laptop['id']}", edited_body, alice)
             assert status == 200, (status, edited)
-            assert edited == dict(laptop, name="Gaming laptop", target_amount_cents=180000,
-                                  target_date=yesterday), edited
+            # With the date passed, everything still needed is due now.
+            assert edited == dict(laptop, name="Gaming laptop", target_amount_cents=180000, target_date=yesterday,
+                                  remaining_cents=180000, days_left=0, weekly_needed_cents=180000), edited
 
             # Delete: only the owner; it is gone afterwards.
             expect_error(request(base, "DELETE", f"{ROUTE}/{concert['id']}", token=bob), 404, "goal_not_found")

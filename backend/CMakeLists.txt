@@ -40,6 +40,9 @@ add_library(moneymate_core OBJECT
     src/RecurringExpenseService.cc
     src/SavingsGoalRepository.cc
     src/SavingsGoalService.cc
+    src/GoalAlertService.cc
+    src/GoalContributionRepository.cc
+    src/GoalContributionService.cc
     src/BudgetRepository.cc
     src/BudgetService.cc
     src/NotificationRepository.cc
@@ -63,6 +66,7 @@ add_library(moneymate_core OBJECT
     src/PersonalExpenseController.cc
     src/RecurringExpenseController.cc
     src/SavingsGoalController.cc
+    src/GoalContributionController.cc
     src/BudgetController.cc
     src/NotificationController.cc
     src/ReportController.cc
@@ -126,6 +130,8 @@ if(BUILD_TESTING)
     target_link_libraries(spending_by_category_unit PRIVATE moneymate_core)
     add_executable(savings_goals_unit tests/savings_goals_test.cc)
     target_link_libraries(savings_goals_unit PRIVATE moneymate_core)
+    add_executable(goal_contributions_unit tests/goal_contributions_test.cc)
+    target_link_libraries(goal_contributions_unit PRIVATE moneymate_core)
     add_executable(receipt_parser_unit tests/receipt_parser_test.cc)
     target_link_libraries(receipt_parser_unit PRIVATE moneymate_core)
     # Manual check only (needs the PaddleOCR venv + models), so it has no add_test:
@@ -166,6 +172,8 @@ if(BUILD_TESTING)
         COMMAND spending_by_category_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME savings_goals_unit
         COMMAND savings_goals_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME goal_contributions_unit
+        COMMAND goal_contributions_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME receipt_parser_unit COMMAND receipt_parser_unit)
     add_test(NAME receipt_scan_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/receipt_scan_integration.py
@@ -220,5 +228,8 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME savings_goals_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/savings_goals_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME goal_contributions_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/goal_contributions_integration.py
             $<TARGET_FILE:moneymate_server>)
 endif()
