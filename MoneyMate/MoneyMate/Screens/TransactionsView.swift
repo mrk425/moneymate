@@ -69,7 +69,8 @@ struct TransactionsView: View {
 
                 ForEach(sections) { section in
                     MonthSectionCard(section: section) { item in
-                        if let expense = expenses.first(where: { $0.id == item.expenseId }) {
+                        // Group shares are changed from the group screen; the backend refuses edits here.
+                        if let expense = expenses.first(where: { $0.id == item.expenseId }), expense.isEditable {
                             sheet = .edit(expense)
                         }
                     }

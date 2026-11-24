@@ -22,6 +22,8 @@ struct PersonalExpenseSheet: View {
     @State private var category: TransactionCategory = .other
     @State private var amount = ""
     @State private var date = Date.now
+    @State private var budgets: [APIBudget] = []
+    @State private var budgetId: Int64?
     @State private var errorMessage: String?
     @State private var isSaving = false
     @State private var isConfirmingDelete = false
@@ -43,6 +45,19 @@ struct PersonalExpenseSheet: View {
                 DatePicker("Date", selection: $date, displayedComponents: .date)
             }
 
+            if type == .expense && !matchingBudgets.isEmpty {
+                Section {
+                    Picker("Budget", selection: $budgetId) {
+                        Text("None").tag(Int64?.none)
+                        ForEach(matchingBudgets) { budget in
+                            Text("\(budget.name) (\(budget.budgetFrequency.title))").tag(Int64?.some(budget.id))
+                        }
+                    }
+                } footer: {
+                    Text("Counts this expense toward that budget's \(category.title) limit.")
+                }
+            }
+
             if existing != nil {
                 Section {
                     Button("Delete Entry", role: .destructive) { isConfirmingDelete = true }
@@ -53,9 +68,13 @@ struct PersonalExpenseSheet: View {
             await save()
         }
         .onAppear(perform: prefill)
+        .task { budgets = (try? await session.budgets()) ?? [] }
         .onChange(of: type) { _, newType in
             if !newType.categories.contains(category) { category = newType == .income ? .income : .other }
         }
+        // The backend refuses a budget that doesn't plan for the category (422 category_not_in_budget).
+        .onChange(of: category) { dropMismatchedBudget() }
+        .onChange(of: budgets) { dropMismatchedBudget() }
         .confirmationDialog("Delete this entry?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await delete() } }
         } message: {
@@ -71,6 +90,17 @@ struct PersonalExpenseSheet: View {
         category = TransactionCategory(serverName: existing.category)
         amount = Money.text(existing.amountCents)
         date = CalendarDay.date(from: existing.date) ?? .now
+        budgetId = existing.budgetId
+    }
+
+    /// Budgets that have a limit for the chosen category.
+    private var matchingBudgets: [APIBudget] {
+        budgets.filter { budget in budget.categories.contains { $0.category == category.rawValue } }
+    }
+
+    private func dropMismatchedBudget() {
+        guard let budgetId, !budgets.isEmpty else { return }
+        if !matchingBudgets.contains(where: { $0.id == budgetId }) { self.budgetId = nil }
     }
 
     private func save() async {
@@ -86,7 +116,8 @@ struct PersonalExpenseSheet: View {
         }
         let request = PersonalExpenseRequest(title: trimmedTitle, category: category.rawValue,
                                              amountCents: amountCents, date: CalendarDay.text(from: date),
-                                             type: type.rawValue)
+                                             type: type.rawValue,
+                                             budgetId: type == .expense ? budgetId : nil)
         await run {
             if let existing {
                 try await session.updatePersonalExpense(id: existing.id, request)

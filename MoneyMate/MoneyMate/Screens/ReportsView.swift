@@ -6,6 +6,8 @@ struct ReportsView: View {
     @State private var month = DashboardAnalytics.currentMonth()
     @State private var report: APIMonthEndReport?
     @State private var errorMessage: String?
+    /// Bumped by pull-to-refresh so the spending card reloads too.
+    @State private var refreshCount = 0
 
     var body: some View {
         ScrollView {
@@ -29,11 +31,16 @@ struct ReportsView: View {
                 } else {
                     ProgressView().frame(maxWidth: .infinity)
                 }
+
+                SpendingByCategoryCard(refreshCount: refreshCount)
             }
             .padding(28)
         }
         .scrollIndicators(.hidden)
-        .refreshable { await load() }
+        .refreshable {
+            refreshCount += 1
+            await load()
+        }
         .task(id: month) { await load() }
     }
 

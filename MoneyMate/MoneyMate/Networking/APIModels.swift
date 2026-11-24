@@ -153,13 +153,144 @@ struct APIPersonalExpense: Decodable, Identifiable, Equatable {
     let createdAt: String
     /// "expense" or "income".
     var type: String = EntryType.expense.rawValue
+    /// "personal", "recurring", "group_share" or "group_settlement". Missing on older servers.
+    var sourceType: String? = nil
+    /// The budget this entry is explicitly counted in, if any.
+    var budgetId: Int64? = nil
 
     var isIncome: Bool { type == EntryType.income.rawValue }
+
+    /// Group shares and settlement entries come from the group screens; the backend refuses
+    /// to change their amount, date or title (422 group_share_immutable / settlement_expense_immutable).
+    var isEditable: Bool { sourceType != "group_share" && sourceType != "group_settlement" }
 
     enum CodingKeys: String, CodingKey {
         case id, title, category, date, type
         case amountCents = "amount_cents"
         case createdAt = "created_at"
+        case sourceType = "source_type"
+        case budgetId = "budget_id"
+    }
+}
+
+// MARK: - Budgets
+// Mirrors BudgetService.cc; see backend/docs/budgets-api.md and reports-api.md.
+
+/// "weekly" (Monday to Sunday, UTC) or "monthly".
+enum BudgetFrequency: String, CaseIterable, Identifiable, Codable {
+    case weekly, monthly
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+
+    init(serverName: String) {
+        self = BudgetFrequency(rawValue: serverName) ?? .monthly
+    }
+}
+
+struct APIBudget: Decodable, Identifiable, Equatable {
+    struct Category: Codable, Equatable {
+        let category: String
+        let plannedAmountCents: Int64
+
+        enum CodingKeys: String, CodingKey {
+            case category
+            case plannedAmountCents = "planned_amount_cents"
+        }
+    }
+
+    let id: Int64
+    let name: String
+    let frequency: String
+    let categories: [Category]
+
+    var budgetFrequency: BudgetFrequency { BudgetFrequency(serverName: frequency) }
+    var plannedCents: Int64 { categories.reduce(0) { $0 + $1.plannedAmountCents } }
+}
+
+/// Body for creating or replacing a budget. Must contain `other`; categories can't repeat.
+struct BudgetRequest: Encodable, Equatable {
+    let name: String
+    let frequency: String
+    let categories: [APIBudget.Category]
+}
+
+// MARK: - Spending by category
+
+/// GET /api/v1/spending/by-category?from=&to=. See backend/docs/spending-by-category-api.md.
+struct APICategorySpending: Decodable, Equatable {
+    struct Item: Decodable, Equatable {
+        let category: String
+        let amountCents: Int64
+        /// Share of `totalCents`, one decimal place (e.g. 52.6).
+        let percent: Double
+        let entryCount: Int
+
+        enum CodingKeys: String, CodingKey {
+            case category, percent
+            case amountCents = "amount_cents"
+            case entryCount = "entry_count"
+        }
+    }
+
+    let from: String
+    let to: String
+    let totalCents: Int64
+    let entryCount: Int
+    /// Largest first; only categories with spending in the range.
+    let categories: [Item]
+
+    enum CodingKeys: String, CodingKey {
+        case from, to, categories
+        case totalCents = "total_cents"
+        case entryCount = "entry_count"
+    }
+}
+
+// MARK: - Savings goals
+// Mirrors SavingsGoalService.cc; see backend/docs/savings-goals-api.md.
+
+struct APISavingsGoal: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let name: String
+    let targetAmountCents: Int64
+    /// "YYYY-MM-DD".
+    let targetDate: String
+    let createdAt: String
+    let savedCents: Int64
+    let remainingCents: Int64
+    /// Whole percent, rounded down; may exceed 100.
+    let percentComplete: Int
+    let isComplete: Bool
+    let contributionCount: Int
+    let daysLeft: Int
+    let weeklyNeededCents: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case targetAmountCents = "target_amount_cents"
+        case targetDate = "target_date"
+        case createdAt = "created_at"
+        case savedCents = "saved_cents"
+        case remainingCents = "remaining_cents"
+        case percentComplete = "percent_complete"
+        case isComplete = "is_complete"
+        case contributionCount = "contribution_count"
+        case daysLeft = "days_left"
+        case weeklyNeededCents = "weekly_needed_cents"
+    }
+}
+
+/// Body for creating or replacing a goal. A new goal's date must be today or later (UTC).
+struct SavingsGoalRequest: Encodable, Equatable {
+    let name: String
+    let targetAmountCents: Int64
+    let targetDate: String
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case targetAmountCents = "target_amount_cents"
+        case targetDate = "target_date"
     }
 }
 
@@ -170,10 +301,13 @@ struct PersonalExpenseRequest: Encodable, Equatable {
     let amountCents: Int64
     let date: String
     var type: String = EntryType.expense.rawValue
+    /// Omitted when nil, which leaves the entry unbudgeted. Income can't be budgeted.
+    var budgetId: Int64? = nil
 
     enum CodingKeys: String, CodingKey {
         case title, category, date, type
         case amountCents = "amount_cents"
+        case budgetId = "budget_id"
     }
 }
 
@@ -235,11 +369,16 @@ struct APIBudgetReport: Decodable, Equatable {
     let budgetName: String
     let categories: [Line]
     let totals: Line
+    /// Set only by the weekly report route.
+    var weekStart: String? = nil
+    var weekEnd: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case period, categories, totals
         case budgetId = "budget_id"
         case budgetName = "budget_name"
+        case weekStart = "week_start"
+        case weekEnd = "week_end"
     }
 }
 

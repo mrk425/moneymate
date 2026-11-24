@@ -178,6 +178,64 @@ struct APIClient {
         try Self.requireSuccess(status: status, data: data)
     }
 
+    // MARK: - Budgets
+
+    func budgets(token: String) async throws -> [APIBudget] {
+        try await allPages("/api/v1/budgets", token: token)
+    }
+
+    func createBudget(token: String, budget: BudgetRequest) async throws -> APIBudget {
+        try await send("POST", "/api/v1/budgets", body: budget, token: token)
+    }
+
+    func updateBudget(token: String, id: Int64, budget: BudgetRequest) async throws -> APIBudget {
+        try await send("PUT", "/api/v1/budgets/\(id)", body: budget, token: token)
+    }
+
+    /// 409 `budget_in_use` while expenses are linked to it.
+    func deleteBudget(token: String, id: Int64) async throws {
+        try await sendEmpty("DELETE", "/api/v1/budgets/\(id)", token: token)
+    }
+
+    /// Planned vs actual for a monthly budget in "YYYY-MM".
+    func monthlyBudgetReport(token: String, budgetId: Int64, month: String) async throws -> APIBudgetReport {
+        let parts = month.split(separator: "-")
+        guard parts.count == 2 else { throw APIError.invalidURL }
+        return try await send("GET", "/api/v1/reports/\(parts[0])/\(parts[1])?budget_id=\(budgetId)", token: token)
+    }
+
+    /// Planned vs actual for a weekly budget; `weekStart` must be a Monday.
+    func weeklyBudgetReport(token: String, budgetId: Int64, weekStart: String) async throws -> APIBudgetReport {
+        try await send("GET", "/api/v1/reports/weekly?budget_id=\(budgetId)&week_start=\(weekStart)", token: token)
+    }
+
+    // MARK: - Spending by category
+
+    /// Both dates are inclusive "YYYY-MM-DD".
+    func spendingByCategory(token: String, from: String, to: String) async throws -> APICategorySpending {
+        try await send("GET", "/api/v1/spending/by-category?from=\(from)&to=\(to)", token: token)
+    }
+
+    // MARK: - Savings goals
+
+    /// Not paginated; soonest target date first.
+    func savingsGoals(token: String) async throws -> [APISavingsGoal] {
+        let page: APIPage<APISavingsGoal> = try await send("GET", "/api/v1/savings-goals", token: token)
+        return page.items
+    }
+
+    func createSavingsGoal(token: String, goal: SavingsGoalRequest) async throws -> APISavingsGoal {
+        try await send("POST", "/api/v1/savings-goals", body: goal, token: token)
+    }
+
+    func updateSavingsGoal(token: String, id: Int64, goal: SavingsGoalRequest) async throws -> APISavingsGoal {
+        try await send("PUT", "/api/v1/savings-goals/\(id)", body: goal, token: token)
+    }
+
+    func deleteSavingsGoal(token: String, id: Int64) async throws {
+        try await sendEmpty("DELETE", "/api/v1/savings-goals/\(id)", token: token)
+    }
+
     func balances(token: String, groupId: Int64) async throws -> APIBalances {
         try await send("GET", "/api/v1/groups/\(groupId)/balances", token: token)
     }
@@ -224,6 +282,13 @@ struct APIClient {
         }
         let (data, status) = try await perform(request)
         return try Self.decode(Response.self, status: status, data: data)
+    }
+
+    /// For routes that answer 204 with an empty body.
+    private func sendEmpty(_ method: String, _ path: String, token: String) async throws {
+        let request = try makeRequest(method, path, token: token)
+        let (data, status) = try await perform(request)
+        try Self.requireSuccess(status: status, data: data)
     }
 
     /// List routes cap `page_size` at 100, so keep asking until a short page comes back.
