@@ -227,6 +227,9 @@ if(BUILD_TESTING)
     add_test(NAME spending_by_category_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/spending_by_category_integration.py
             $<TARGET_FILE:moneymate_server>)
+    add_test(NAME group_share_spending_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/group_share_spending_integration.py
+            $<TARGET_FILE:moneymate_server>)
     add_test(NAME savings_goals_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/savings_goals_integration.py
             $<TARGET_FILE:moneymate_server>)

@@ -2,6 +2,7 @@
 #include "moneymate/BudgetPeriod.h"
 #include "moneymate/Database.h"
 #include "moneymate/DashboardService.h"
+#include "moneymate/ExpenseService.h"
 #include "moneymate/GroupRepository.h"
 #include "moneymate/NotificationService.h"
 #include "moneymate/PersonalExpenseService.h"
@@ -122,12 +123,18 @@ int main(int argc, char** argv) {
         moneymate::GroupRepository groups;
         const auto group = groups.create("Shared", 7);
         groups.addMember(group.id, 8);
+        moneymate::ExpenseService().create(7, group.id,
+            moneymate::ExpenseCreateInput{"Shared item", "", 1000, 7, {{7, 1000}}, "other"});
+        const auto before_settlement = moneymate::NotificationService().list(7, 1, 50);
+        require(countAlerts(before_settlement, "overall", "budget_100_percent") == 1 &&
+                    countAlerts(before_settlement, "other", "budget_100_percent") == 1,
+                "group share did not trigger overall and category alerts");
         moneymate::SettlementService().create(
             7, group.id, moneymate::SettlementCreateInput{7, 8, 1000});
         notifications = moneymate::NotificationService().list(7, 1, 50);
         require(countAlerts(notifications, "overall", "budget_100_percent") == 1 &&
-                    notifications["items"].size() == 1,
-                "unlinked settlement did not count toward weekly overall budget");
+                    notifications["items"].size() == before_settlement["items"].size(),
+                "settlement created duplicate spending alerts");
 
         budgets.create(8, {"Monthly overall", {{"other", 1000}}});
         unlinked.amount_cents = 1000;

@@ -82,7 +82,22 @@ def run(server):
                 db.execute("INSERT INTO schema_migrations VALUES (?, '2026-01-01T00:00:00Z')", (version,))
             db.execute("INSERT INTO users(id,name,email,username,password_hash,preferences,created_at) "
                        "VALUES (99,'Legacy','legacy@example.com','legacy','unused','{}','2026-01-01T00:00:00Z')")
+            db.execute("INSERT INTO users(id,name,email,username,password_hash,preferences,created_at) "
+                       "VALUES (98,'Legacy peer','peer@example.com','peer','unused','{}','2026-01-01T00:00:00Z')")
             db.execute("INSERT INTO budgets(id,user_id,name) VALUES (999,99,'Legacy monthly')")
+            db.execute("INSERT INTO groups(id,name,created_by,created_at) "
+                       "VALUES (998,'Legacy group',99,'2026-01-01T00:00:00Z')")
+            db.execute("INSERT INTO group_members(group_id,user_id) VALUES (998,99)")
+            db.execute("INSERT INTO group_members(group_id,user_id) VALUES (998,98)")
+            db.execute("INSERT INTO expenses(id,group_id,paid_by,title,amount_cents,created_at) "
+                       "VALUES (997,998,99,'Old dinner',1000,'2026-01-01T00:00:00Z')")
+            db.execute("INSERT INTO expense_splits(expense_id,user_id,share_amount_cents) "
+                       "VALUES (997,99,1000)")
+            db.execute("INSERT INTO settlements(id,group_id,from_user,to_user,amount_cents,created_at) "
+                       "VALUES (995,998,99,98,1000,'2026-01-01T00:00:00Z')")
+            db.execute("INSERT INTO user_expenses(id,user_id,title,category,amount_cents,date,created_at,source_settlement_id) "
+                       "VALUES (996,99,'Old settlement','other',1000,'2026-01-01',"
+                       "'2026-01-01T00:00:00Z',995)")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -90,6 +105,9 @@ def run(server):
         try:
             with sqlite3.connect(directory / "data.sqlite3") as db:
                 assert db.execute("SELECT frequency FROM budgets WHERE id = 999").fetchone() == ("monthly",)
+                assert db.execute("SELECT category,tracks_personal_shares FROM expenses WHERE id = 997").fetchone() == ("other", 0)
+                assert db.execute("SELECT COUNT(*) FROM user_expenses WHERE source_group_expense_id = 997").fetchone() == (0,)
+                assert db.execute("SELECT title,amount_cents,source_settlement_id FROM user_expenses WHERE id = 996").fetchone() == ("Old settlement", 1000, 995)
             alice = register(base, "Alice", "alice@example.com", "alice")
             bob = register(base, "Bob", "bob@example.com", "bob")
             payload = {"name": "Monthly plan", "categories": [

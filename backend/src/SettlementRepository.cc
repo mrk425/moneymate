@@ -6,13 +6,11 @@ split shares, and settlements so balances can be calculated without touching led
 #include "moneymate/SettlementRepository.h"
 
 #include "moneymate/Database.h"
-#include "moneymate/BudgetAlertService.h"
 
 namespace moneymate
 {
 
     SettlementRecord SettlementRepository::create(std::int64_t group_id,
-                                                  const std::string &group_name,
                                                   const SettlementCreateInput &input) const
     {
         auto transaction = Database::instance().transaction();
@@ -31,21 +29,7 @@ namespace moneymate
                                               row["to_user"].as<std::int64_t>(),
                                               row["amount_cents"].as<std::int64_t>(),
                                               row["created_at"].as<std::string>()};
-            transaction->execSqlSync(
-                "INSERT INTO user_expenses(user_id, title, category, amount_cents, date, type, "
-                "budget_id, created_at, source_settlement_id) "
-                "VALUES (?, substr('Settlement: ' || ?, 1, 100), ?, ?, substr(?, 1, 10), "
-                "'expense', ?, ?, ?)",
-                input.from_user_id, group_name, input.category, input.amount_cents,
-                settlement.created_at, input.budget_id, settlement.created_at, settlement.id);
-            if (input.budget_id)
-            {
-                BudgetAlertService().evaluateForExpense(
-                    transaction, input.from_user_id, *input.budget_id, input.category,
-                    settlement.created_at);
-            }
-            BudgetAlertService().evaluateOverall(transaction, input.from_user_id, "monthly");
-            BudgetAlertService().evaluateOverall(transaction, input.from_user_id, "weekly");
+            // Settlements transfer a group debt. The original expense shares are spending.
             return settlement;
         }
         catch (...)

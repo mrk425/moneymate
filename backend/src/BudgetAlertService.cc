@@ -39,7 +39,8 @@ std::int64_t spent(const drogon::orm::DbClientPtr& client,
                    const std::string& frequency,
                    std::optional<std::int64_t> budget_id = std::nullopt,
                    const std::string& category = "") {
-    const std::string link = budget_id ? " AND budget_id = ? AND category = ?" : "";
+    const std::string link = budget_id
+        ? " AND (budget_id = ? OR source_group_expense_id IS NOT NULL) AND category = ?" : "";
     const std::string sql = "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM user_expenses "
                             "WHERE user_id = ? AND type = 'expense'" + link +
                             (frequency == "weekly"
@@ -154,6 +155,23 @@ void BudgetAlertService::evaluateOverall(const drogon::orm::DbClientPtr& client,
                      ":" + periodKey(frequency);
     evaluateThresholds(client, user_id, limit, spent(client, user_id, frequency),
                        "overall", frequency, key);
+}
+
+void BudgetAlertService::evaluateGroupShare(const drogon::orm::DbClientPtr& client,
+                                            std::int64_t user_id,
+                                            const std::string& category,
+                                            const std::string& date) const {
+    const auto budgets = client->execSqlSync(
+        "SELECT b.id, b.frequency FROM budgets b "
+        "JOIN budget_categories c ON c.budget_id = b.id "
+        "WHERE b.user_id = ? AND c.category = ?",
+        user_id, category);
+    for (const auto& budget : budgets) {
+        if (isCurrent(date, budget["frequency"].as<std::string>()))
+            evaluateCurrentPeriod(client, user_id, budget["id"].as<std::int64_t>(), category);
+    }
+    if (isCurrent(date, "monthly")) evaluateOverall(client, user_id, "monthly");
+    if (isCurrent(date, "weekly")) evaluateOverall(client, user_id, "weekly");
 }
 
 }  // namespace moneymate

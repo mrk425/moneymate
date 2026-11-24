@@ -20,6 +20,7 @@ struct PersonalExpenseRecord {
     std::string type;
     std::optional<std::int64_t> budget_id;
     std::optional<std::int64_t> source_settlement_id;
+    std::optional<std::int64_t> source_group_expense_id;
 };
 
 struct PersonalExpenseFilter {

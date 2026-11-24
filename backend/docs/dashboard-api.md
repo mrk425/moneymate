@@ -23,15 +23,16 @@ remaining_budget_cents = budget_cents - total_spent_cents
   `type: "expense"`) dated in `month`.
 - `total_income_cents`: the student's personal income entries (`type: "income"`) dated in
   `month`. Income does not reduce spending or add to the budget.
-- `group_share_cents`: group settlements the student paid in `month`. Group expenses do not
-  count as personal spending until the student settles; the recipient does not record income.
+- `group_share_cents`: the student's shares of group expenses created after share tracking began,
+  dated when each expense was recorded, plus historical settlement-derived spending entries.
+  New settlements only change group balances and do not add spending.
 - `budget_cents`: the sum of `planned_amount_cents` over all monthly budget categories.
   Monthly budgets apply to every month. `null` when no monthly budget is set.
 - `remaining_budget_cents`: `null` when no budget is set. Negative means over budget.
 - `week_start` and `week_end`: Monday and Sunday of the current UTC week, even when `month`
   selects a historical month.
-- `weekly_spent_cents`: all expense entries dated in that week, including paid settlements and
-  unlinked expenses. `weekly_budget_cents` sums all weekly budget categories and is `null` when
+- `weekly_spent_cents`: all expense entries dated in that week, including group shares,
+  historical settlement entries, and unlinked expenses. `weekly_budget_cents` sums all weekly budget categories and is `null` when
   there is no weekly budget. `weekly_remaining_budget_cents` is the difference, or `null`.
 - `groups`: every group the student is in, newest first, with their own `net_cents`
   calculated exactly as in `GET /api/v1/groups/{group_id}/balances` (positive: they are

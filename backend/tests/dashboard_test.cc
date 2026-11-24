@@ -182,10 +182,10 @@ int main(int argc, char **argv)
         summary = moneymate::DashboardService().summary(1, current);
         require(summary["personal_spent_cents"].asInt64() == 7500, "income should not count as spending");
         require(summary["total_income_cents"].asInt64() == 120000, "income total is wrong");
-        require(summary["group_share_cents"].asInt64() == 0, "unsettled group shares should not count");
-        require(summary["total_spent_cents"].asInt64() == 7500, "total spending is wrong");
+        require(summary["group_share_cents"].asInt64() == 7000, "group shares should count at creation");
+        require(summary["total_spent_cents"].asInt64() == 14500, "total spending is wrong");
         require(summary["budget_cents"].asInt64() == 75000, "budget total is wrong");
-        require(summary["remaining_budget_cents"].asInt64() == 67500, "remaining budget is wrong");
+        require(summary["remaining_budget_cents"].asInt64() == 60500, "remaining budget is wrong");
 
         require(summary["groups"].size() == 2, "expected exactly user 1's two groups");
         require(summary["groups"][0]["group_id"].asInt64() == trip.id &&
@@ -202,14 +202,14 @@ int main(int argc, char **argv)
         moneymate::SettlementService().create(1, trip.id, moneymate::validateSettlementCreate(settle));
         summary = moneymate::DashboardService().summary(1, current);
         require(summary["groups"][0]["net_cents"].asInt64() == 0, "settlement did not clear the trip balance");
-        require(summary["group_share_cents"].asInt64() == 3000, "settlement was not counted as group spending");
-        require(summary["total_spent_cents"].asInt64() == 10500, "settlement spending is wrong");
+        require(summary["group_share_cents"].asInt64() == 7000, "settlement changed group spending");
+        require(summary["total_spent_cents"].asInt64() == 14500, "settlement changed spending");
         requireGroupsMatchBalances(1, summary);
 
         insertPersonalExpense(1, school, "textbooks", 70000, this_month_day);
         summary = moneymate::DashboardService().summary(1, current);
-        require(summary["total_spent_cents"].asInt64() == 80500, "total after big expense is wrong");
-        require(summary["remaining_budget_cents"].asInt64() == -5500, "over-budget amount is wrong");
+        require(summary["total_spent_cents"].asInt64() == 84500, "total after big expense is wrong");
+        require(summary["remaining_budget_cents"].asInt64() == -9500, "over-budget amount is wrong");
 
         summary = moneymate::DashboardService().summary(1, "2000-01");
         require(summary["personal_spent_cents"].asInt64() == 7777 && summary["group_share_cents"].asInt64() == 0 &&

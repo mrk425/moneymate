@@ -21,6 +21,11 @@ class BudgetAlertService {
     void evaluateOverall(const drogon::orm::DbClientPtr& client,
                          std::int64_t user_id,
                          const std::string& frequency) const;
+    // A group share counts automatically in every owned budget with its category.
+    void evaluateGroupShare(const drogon::orm::DbClientPtr& client,
+                            std::int64_t user_id,
+                            const std::string& category,
+                            const std::string& date) const;
 };
 
 }  // namespace moneymate

@@ -1,8 +1,8 @@
 # Budget threshold alerts
 
 Budget alerts are evaluated for the current UTC month or Monday–Sunday UTC week. Category alerts
-count only expenses explicitly linked to the budget. Overall alerts compare all of the user's
-expenses, including paid settlements and unlinked expenses, against the sum of all category limits
+count explicitly linked expenses and new group shares in the category. Overall alerts compare all of the user's
+spending, including group shares, historical settlement entries, and unlinked expenses, against the sum of all category limits
 for budgets of the same frequency. The user's `budget_alerts` preference must be enabled
 (missing means enabled).
 

@@ -291,7 +291,7 @@ namespace moneymate
 
     ExpenseCreateInput validateExpenseCreate(const Json::Value &json)
     {
-        requireOnlyFields(json, {"title", "description", "amount_cents", "paid_by_user_id", "splits"});
+        requireOnlyFields(json, {"title", "description", "amount_cents", "paid_by_user_id", "splits", "category"});
         if (!json.isMember("title") || !json["title"].isString())
         {
             throw DomainError(drogon::k400BadRequest, "invalid_title",
@@ -339,6 +339,8 @@ namespace moneymate
         ExpenseCreateInput input{std::move(title), std::move(description),
                                  positiveCents(json["amount_cents"], "amount_cents"),
                                  positiveUserId(json["paid_by_user_id"]), {}};
+        if (json.isMember("category"))
+            input.category = expenseCategory(json["category"]);
         std::unordered_set<std::int64_t> participants;
         std::int64_t split_total = 0;
         for (const auto &split : json["splits"])

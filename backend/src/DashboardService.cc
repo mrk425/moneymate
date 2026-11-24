@@ -31,14 +31,16 @@ namespace moneymate
         std::int64_t personalTotalCents(std::int64_t user_id,
                                         const std::string &type,
                                         const std::string &month,
-                                        bool settlement_derived = false)
+                                        bool group_derived = false)
         {
             const auto rows = Database::instance().client()->execSqlSync(
                 "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM user_expenses "
                 "WHERE user_id = ? AND type = ? AND substr(date, 1, 7) = ? "
-                "AND ((? = 1 AND source_settlement_id IS NOT NULL) OR "
-                "(? = 0 AND source_settlement_id IS NULL))",
-                user_id, type, month, settlement_derived ? 1 : 0, settlement_derived ? 1 : 0);
+                "AND ((? = 1 AND (source_settlement_id IS NOT NULL OR "
+                "source_group_expense_id IS NOT NULL)) OR "
+                "(? = 0 AND source_settlement_id IS NULL AND "
+                "source_group_expense_id IS NULL))",
+                user_id, type, month, group_derived ? 1 : 0, group_derived ? 1 : 0);
             return rows[0]["total"].as<std::int64_t>();
         }
 

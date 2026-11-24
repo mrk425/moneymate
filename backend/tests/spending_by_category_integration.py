@@ -83,7 +83,7 @@ def run(server):
             raw = raw_body(base, ana_token, "?from=2025-03-01&to=2025-03-31")
             assert '"percent":52.6' in raw and '"percent":47.4' in raw and "0000" not in raw, raw
 
-            # This month: a personal entry and a settlement both count, and match the month-end report.
+            # This month: a personal entry and each member's group share count.
             group = created(request(base, "POST", "/api/v1/groups", {"name": "Apartment"}, ana_token))
             created(request(base, "POST", f"/api/v1/groups/{group['id']}/members", {"username": "ben"}, ana_token))
             created(request(base, "POST", f"/api/v1/groups/{group['id']}/expenses", {
@@ -98,8 +98,8 @@ def run(server):
             }, ana_token))
 
             current = breakdown(base, ana_token)
-            assert current["total_cents"] == 2700 and current["entry_count"] == 2, current
-            assert [item["category"] for item in current["categories"]] == ["utilities", "dining"], current
+            assert current["total_cents"] == 4200 and current["entry_count"] == 2, current
+            assert [item["category"] for item in current["categories"]] == ["other", "dining"], current
             status, month_end = request(base, "GET", f"/api/v1/reports/month-end?month={month}", token=ana_token)
             assert status == 200, month_end
             assert month_end["spent_cents"] == current["total_cents"], (month_end, current)
@@ -107,9 +107,9 @@ def run(server):
                 {"category": item["category"], "amount_cents": item["amount_cents"]} for item in current["categories"]
             ], (month_end, current)
 
-            # Ben's own spending is separate; the group expense alone does not count for anyone.
+            # Ben's own share counts even though Ana settled a debt to him.
             ben_view = breakdown(base, ben_token)
-            assert (ben_view["total_cents"], ben_view["categories"]) == (0, []), ben_view
+            assert ben_view["total_cents"] == 3000 and ben_view["categories"][0]["category"] == "other", ben_view
         finally:
             stop(process)
 

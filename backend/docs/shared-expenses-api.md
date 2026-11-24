@@ -187,6 +187,15 @@ most *n − 1* payments. Ties go to the lower `user_id`, so every member sees th
 | 403 | `not_group_member` | Requester is not in the group |
 | 404 | `group_not_found` | Group does not exist |
 
+## Group expense spending
+
+`POST /api/v1/groups/{group_id}/expenses` accepts an optional `category` from the personal
+expense categories, defaulting to `other`. The response and group expense list include the
+stored category. Each split participant's share, including the payer's own share, becomes one
+personal spending entry dated on the expense's UTC creation date. It counts in overall spending
+and in every matching weekly and monthly category budget. Group expense edits keep these entries
+in sync. Existing group expenses are legacy and are not backfilled or converted by later edits.
+
 ## POST /api/v1/groups/{group_id}/settlements
 
 Records that `from_user_id` paid `to_user_id`. The requester must be the sender.
@@ -194,8 +203,10 @@ A settlement raises the sender's balance and lowers the recipient's balance by `
 Overpaying is allowed and simply flips the balance direction.
 
 Settlements are **immutable**. There are no edit or delete routes, and a settlement
-never modifies expense or split rows. The sender also receives a personal expense for the paid
-amount. Its financial fields are immutable, but its category and budget link may be changed.
+never modifies expense or split rows. New settlements are transfers only: they do not add
+personal spending or change budget progress. Older settlement-derived personal expenses remain
+in history. The optional `category` and `budget_id` fields are accepted for older clients but
+have no effect on new settlements.
 
 **Request**
 
@@ -209,9 +220,7 @@ amount. Its financial fields are immutable, but its category and budget link may
 }
 ```
 
-The first three fields are required. `category` is optional and defaults to `other` for older
-clients. `budget_id` is optional; when provided, it must be owned by the sender and contain the
-category. The settlement and personal expense are saved atomically.
+The first three fields are required. `category` and `budget_id` are legacy optional fields.
 
 **201 Created**
 
@@ -247,7 +256,8 @@ category. The settlement and personal expense are saved atomically.
 Replaces an expense's title, description, amount, and splits. The body is exactly the same as
 `POST /api/v1/groups/{group_id}/expenses`, and it is checked by the same rules. Only the member
 who paid can edit, and `paid_by_user_id` must stay the requester. The receipt and `created_at`
-do not change. Balances are calculated from expenses, so they reflect the edit right away.
+do not change. Omitted `category` keeps the previous category. Balances and tracked personal
+shares reflect edits immediately. A member's personal category override is preserved.
 
 **200 OK**: the updated expense, in the same shape the create route returns.
 
