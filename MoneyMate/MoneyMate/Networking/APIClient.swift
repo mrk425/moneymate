@@ -211,6 +211,22 @@ struct APIClient {
         return ReceiptFile(filename: "receipt-\(expenseId).\(fileExtension)", contentType: contentType, data: data)
     }
 
+    // MARK: - Budgets and alerts
+
+    func budgets(token: String) async throws -> [APIBudget] {
+        try await allPages("/api/v1/budgets", token: token)
+    }
+
+    /// Newest first. Story #9 reads this for the 80% and 100% budget alerts.
+    func notifications(token: String) async throws -> [APINotification] {
+        try await allPages("/api/v1/notifications", token: token)
+    }
+
+    /// Idempotent: marking an already-read notification succeeds.
+    func markNotificationRead(token: String, id: Int64) async throws -> APINotification {
+        try await send("PUT", "/api/v1/notifications/\(id)/read", token: token)
+    }
+
     // MARK: - Transport
 
     private func send<Response: Decodable>(_ method: String,

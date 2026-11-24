@@ -488,6 +488,54 @@ struct ReceiptFile: Equatable {
     let data: Data
 }
 
+// MARK: - Budgets and alerts
+// Mirrors BudgetService.cc and NotificationService.cc; see backend/docs/budgets-api.md
+// and backend/docs/notifications-api.md.
+
+/// One line of a budget: a spending category and the amount planned for it this month.
+struct APIBudgetCategory: Decodable, Equatable, Identifiable {
+    let category: String
+    let plannedAmountCents: Int64
+
+    var id: String { category }
+
+    enum CodingKeys: String, CodingKey {
+        case category
+        case plannedAmountCents = "planned_amount_cents"
+    }
+}
+
+/// GET /api/v1/budgets. A reusable monthly plan; every budget contains an `other` category.
+struct APIBudget: Decodable, Equatable, Identifiable {
+    let id: Int64
+    let name: String
+    let categories: [APIBudgetCategory]
+}
+
+/// GET /api/v1/notifications. Story #9 surfaces the budget threshold alerts that
+/// BudgetAlertService writes when spending crosses 80% or 100% of a category.
+struct APINotification: Decodable, Equatable, Identifiable {
+    /// Types BudgetAlertService emits. Other types are kept so the feed stays complete.
+    static let budgetWarningType = "budget_80_percent"
+    static let budgetReachedType = "budget_100_percent"
+
+    let id: Int64
+    let type: String
+    let message: String
+    let isRead: Bool
+    let createdAt: String
+
+    var isBudgetAlert: Bool {
+        type == Self.budgetWarningType || type == Self.budgetReachedType
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, message
+        case isRead = "is_read"
+        case createdAt = "created_at"
+    }
+}
+
 /// GET /api/v1/dashboard. Mirrors DashboardService.cc; see backend/docs/dashboard-api.md.
 struct APIDashboard: Decodable, Equatable {
     struct Group: Decodable, Equatable {

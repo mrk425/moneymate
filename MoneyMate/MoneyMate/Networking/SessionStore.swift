@@ -215,6 +215,19 @@ final class SessionStore {
         }
     }
 
+    func budgets() async throws -> [APIBudget] {
+        try await authorized { api, token in try await api.budgets(token: token) }
+    }
+
+    func notifications() async throws -> [APINotification] {
+        try await authorized { api, token in try await api.notifications(token: token) }
+    }
+
+    @discardableResult
+    func markNotificationRead(id: Int64) async throws -> APINotification {
+        try await authorized { api, token in try await api.markNotificationRead(token: token, id: id) }
+    }
+
     /// Runs a call with the current token. A 401 means the session is over, so sign out.
     private func authorized<Response>(_ call: (APIClient, String) async throws -> Response) async throws -> Response {
         guard let token else { throw APIError.notSignedIn }
