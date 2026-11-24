@@ -45,7 +45,8 @@ Json::Value build(std::int64_t user_id, std::int64_t budget_id,
         "COALESCE(SUM(e.amount_cents), 0) AS actual_amount_cents "
         "FROM budget_categories c "
         "LEFT JOIN user_expenses e ON (e.budget_id = c.budget_id OR "
-        "e.source_group_expense_id IS NOT NULL) AND e.category = c.category "
+        "e.source_group_expense_id IS NOT NULL OR "
+        "e.source_recurring_expense_id IS NOT NULL) AND e.category = c.category "
         "AND e.user_id = ? AND e.type = 'expense' ") +
         (frequency == "weekly"
              ? "AND substr(e.date, 1, 10) >= ? AND substr(e.date, 1, 10) < ? "

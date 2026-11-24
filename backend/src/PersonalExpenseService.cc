@@ -28,8 +28,9 @@ namespace moneymate
             value["budget_id"] = expense.budget_id
                                      ? Json::Value(Json::Int64(*expense.budget_id))
                                      : Json::Value(Json::nullValue);
-            value["source_type"] = expense.source_group_expense_id ? "group_share" :
-                (expense.source_settlement_id ? "group_settlement" : "personal");
+            value["source_type"] = expense.source_recurring_expense_id ? "recurring" :
+                (expense.source_group_expense_id ? "group_share" :
+                (expense.source_settlement_id ? "group_settlement" : "personal"));
             return value;
         }
 

@@ -10,6 +10,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SECRET = "test-only-secret-0123456789abcdef0123456789abcdef"
@@ -85,6 +86,10 @@ def run(server):
             db.execute("INSERT INTO users(id,name,email,username,password_hash,preferences,created_at) "
                        "VALUES (98,'Legacy peer','peer@example.com','peer','unused','{}','2026-01-01T00:00:00Z')")
             db.execute("INSERT INTO budgets(id,user_id,name) VALUES (999,99,'Legacy monthly')")
+            prior_due = (datetime.now(timezone.utc).date() - timedelta(days=14)).isoformat()
+            db.execute("INSERT INTO recurring_expenses(id,user_id,title,category,amount_cents,"
+                       "frequency,start_date,created_at) VALUES (994,99,'Old weekly','other',500,"
+                       "'weekly',?,'2026-01-01T00:00:00Z')", (prior_due,))
             db.execute("INSERT INTO groups(id,name,created_by,created_at) "
                        "VALUES (998,'Legacy group',99,'2026-01-01T00:00:00Z')")
             db.execute("INSERT INTO group_members(group_id,user_id) VALUES (998,99)")
@@ -108,6 +113,8 @@ def run(server):
                 assert db.execute("SELECT category,tracks_personal_shares FROM expenses WHERE id = 997").fetchone() == ("other", 0)
                 assert db.execute("SELECT COUNT(*) FROM user_expenses WHERE source_group_expense_id = 997").fetchone() == (0,)
                 assert db.execute("SELECT title,amount_cents,source_settlement_id FROM user_expenses WHERE id = 996").fetchone() == ("Old settlement", 1000, 995)
+                assert db.execute("SELECT date FROM user_expenses WHERE source_recurring_expense_id = 994").fetchall() == [(datetime.now(timezone.utc).date().isoformat(),)]
+                assert db.execute("SELECT processed_through FROM recurring_expenses WHERE id = 994").fetchone() == (datetime.now(timezone.utc).date().isoformat(),)
             alice = register(base, "Alice", "alice@example.com", "alice")
             bob = register(base, "Bob", "bob@example.com", "bob")
             payload = {"name": "Monthly plan", "categories": [

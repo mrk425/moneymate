@@ -6,6 +6,8 @@ their JSON. Another user's recurring expense is reported as not found.
 #include "moneymate/RecurringExpenseService.h"
 
 #include "moneymate/Errors.h"
+#include "moneymate/BudgetAlertService.h"
+#include "moneymate/Database.h"
 #include "moneymate/RecurringExpenseRepository.h"
 
 #include <algorithm>
@@ -78,6 +80,59 @@ namespace moneymate
             return {year, month, std::min(start.day, daysInMonth(year, month))};
         }
 
+        std::string nextDate(const std::string &date)
+        {
+            return formatDate(civilFromDays(daysFromCivil(parseDate(date)) + 1));
+        }
+
+        std::string previousDate(const std::string &date)
+        {
+            return formatDate(civilFromDays(daysFromCivil(parseDate(date)) - 1));
+        }
+
+        void postSchedule(std::int64_t id, const std::string &through)
+        {
+            auto transaction = Database::instance().transaction();
+            try
+            {
+                const auto rows = transaction->execSqlSync(
+                    "SELECT user_id, title, category, amount_cents, frequency, start_date, "
+                    "processed_through FROM recurring_expenses WHERE id = ?", id);
+                if (rows.empty() || rows[0]["processed_through"].as<std::string>() >= through)
+                    return;
+                const auto &row = rows[0];
+                const auto user_id = row["user_id"].as<std::int64_t>();
+                const auto title = row["title"].as<std::string>();
+                const auto category = row["category"].as<std::string>();
+                const auto amount = row["amount_cents"].as<std::int64_t>();
+                const auto frequency = row["frequency"].as<std::string>();
+                const auto start = row["start_date"].as<std::string>();
+                auto due = nextDueDate(start, frequency,
+                                       nextDate(row["processed_through"].as<std::string>()));
+                while (due <= through)
+                {
+                    const auto inserted = transaction->execSqlSync(
+                        "INSERT INTO user_expenses(user_id, title, category, amount_cents, date, "
+                        "type, budget_id, created_at, source_recurring_expense_id, recurring_due_date) "
+                        "VALUES (?, ?, ?, ?, ?, 'expense', NULL, "
+                        "strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?) "
+                        "ON CONFLICT DO NOTHING RETURNING id",
+                        user_id, title, category, amount, due, id, due);
+                    if (!inserted.empty())
+                        BudgetAlertService().evaluateRecurringExpense(transaction, user_id, category, due);
+                    due = nextDueDate(start, frequency, nextDate(due));
+                }
+                transaction->execSqlSync(
+                    "UPDATE recurring_expenses SET processed_through = ? WHERE id = ?",
+                    through, id);
+            }
+            catch (...)
+            {
+                transaction->rollback();
+                throw;
+            }
+        }
+
         Json::Value recurringJson(const RecurringExpenseRecord &record, const std::string &today)
         {
             Json::Value value(Json::objectValue);
@@ -87,7 +142,9 @@ namespace moneymate
             value["amount_cents"] = Json::Int64(record.amount_cents);
             value["frequency"] = record.frequency;
             value["start_date"] = record.start_date;
-            value["next_due_date"] = nextDueDate(record.start_date, record.frequency, today);
+            value["next_due_date"] = nextDueDate(
+                record.start_date, record.frequency,
+                std::max(today, nextDate(record.processed_through)));
             value["created_at"] = record.created_at;
             return value;
         }
@@ -138,7 +195,12 @@ namespace moneymate
     Json::Value RecurringExpenseService::create(std::int64_t requester_user_id,
                                                 const RecurringExpenseInput &input) const
     {
-        return recurringJson(RecurringExpenseRepository().create(requester_user_id, input), today_);
+        const auto created = RecurringExpenseRepository().create(
+            requester_user_id, input, previousDate(today_));
+        postSchedule(created.id, today_);
+        auto posted = created;
+        posted.processed_through = today_;
+        return recurringJson(posted, today_);
     }
 
     Json::Value RecurringExpenseService::list(std::int64_t requester_user_id) const
@@ -160,7 +222,8 @@ namespace moneymate
                                                 std::int64_t recurring_id,
                                                 const RecurringExpenseInput &input) const
     {
-        const auto updated = RecurringExpenseRepository().update(requester_user_id, recurring_id, input);
+        const auto updated = RecurringExpenseRepository().update(
+            requester_user_id, recurring_id, input, today_);
         if (!updated)
             throw recurringNotFound();
         return recurringJson(*updated, today_);
@@ -170,6 +233,14 @@ namespace moneymate
     {
         if (!RecurringExpenseRepository().remove(requester_user_id, recurring_id))
             throw recurringNotFound();
+    }
+
+    void RecurringExpenseService::postDueThrough() const
+    {
+        const auto schedules = Database::instance().client()->execSqlSync(
+            "SELECT id FROM recurring_expenses WHERE processed_through < ? ORDER BY id", today_);
+        for (const auto &row : schedules)
+            postSchedule(row["id"].as<std::int64_t>(), today_);
     }
 
 } // namespace moneymate

@@ -18,7 +18,7 @@ namespace moneymate
     {
         constexpr const char *kColumns =
             "id, user_id, title, category, amount_cents, date, created_at, type, "
-            "budget_id, source_settlement_id, source_group_expense_id";
+            "budget_id, source_settlement_id, source_group_expense_id, source_recurring_expense_id";
 
         PersonalExpenseRecord recordFromRow(const drogon::orm::Row &row)
         {
@@ -38,7 +38,10 @@ namespace moneymate
                         : std::optional<std::int64_t>{row["source_settlement_id"].as<std::int64_t>()},
                     row["source_group_expense_id"].isNull()
                         ? std::optional<std::int64_t>{}
-                        : std::optional<std::int64_t>{row["source_group_expense_id"].as<std::int64_t>()}};
+                        : std::optional<std::int64_t>{row["source_group_expense_id"].as<std::int64_t>()},
+                    row["source_recurring_expense_id"].isNull()
+                        ? std::optional<std::int64_t>{}
+                        : std::optional<std::int64_t>{row["source_recurring_expense_id"].as<std::int64_t>()}};
         }
 
         void evaluateAlert(const drogon::orm::DbClientPtr &client,
@@ -49,6 +52,11 @@ namespace moneymate
             if (record.source_group_expense_id)
             {
                 alerts.evaluateGroupShare(client, record.user_id, record.category, record.date);
+                return;
+            }
+            if (record.source_recurring_expense_id)
+            {
+                alerts.evaluateRecurringExpense(client, record.user_id, record.category, record.date);
                 return;
             }
             if (record.budget_id)
@@ -98,7 +106,8 @@ namespace moneymate
             std::string("SELECT ") + kColumns +
                 " FROM user_expenses WHERE user_id = ? "
                 "AND (? = 0 OR budget_id = ? OR "
-                "(source_group_expense_id IS NOT NULL AND EXISTS ("
+                "((source_group_expense_id IS NOT NULL OR "
+                "source_recurring_expense_id IS NOT NULL) AND EXISTS ("
                 "SELECT 1 FROM budget_categories c WHERE c.budget_id = ? "
                 "AND c.category = user_expenses.category))) "
                 "AND (? = '' OR substr(date, 1, 7) = ?) "

@@ -1,8 +1,8 @@
 # Budget threshold alerts
 
 Budget alerts are evaluated for the current UTC month or Monday–Sunday UTC week. Category alerts
-count explicitly linked expenses and new group shares in the category. Overall alerts compare all of the user's
-spending, including group shares, historical settlement entries, and unlinked expenses, against the sum of all category limits
+count explicitly linked expenses, new group shares, and recurring occurrences in the category. Overall alerts compare all of the user's
+spending, including group shares, recurring occurrences, historical settlement entries, and unlinked expenses, against the sum of all category limits
 for budgets of the same frequency. The user's `budget_alerts` preference must be enabled
 (missing means enabled).
 
@@ -13,5 +13,5 @@ for budgets of the same frequency. The user's `budget_alerts` preference must be
 Category deduplication uses user, budget, category, period, and threshold. Overall deduplication
 uses user, frequency, period, and threshold, so several named budgets produce one overall alert
 per frequency. Reading an alert never allows it to be recreated, and later edits do not remove
-historical alerts. Expense, settlement, budget-link, and budget-limit mutations evaluate alerts
+historical alerts. Expense, recurring posting, budget-link, and budget-limit mutations evaluate alerts
 in the same database transaction. Historical expense edits do not create current-period alerts.

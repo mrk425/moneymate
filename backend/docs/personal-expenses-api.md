@@ -10,6 +10,8 @@ count automatically in every owned budget with their category. The member can ch
 category using the budget-link route with a null `budget_id`, but cannot change the share's amount,
 date, title, type, or set a single budget link. Older settlement-derived entries remain in history
 with `source_type: "group_settlement"`; new settlements are transfers and do not appear here.
+Automatically posted recurring expenses have `source_type: "recurring"`; each occurrence can be
+edited or deleted like an ordinary personal expense without changing its schedule or future posts.
 
 **Expense body** (used by both `POST` and `PUT`; unknown fields are rejected)
 
@@ -46,7 +48,8 @@ Adds an expense. **201 Created** with the expense.
 
 Lists the requester's expenses, newest `date` first. `page_size` defaults to 50 and is capped at 100.
 The budget, month, and category filters are optional and may be combined. A budget filter also
-includes group shares in that budget's categories, even though their `budget_id` is null.
+includes group shares and recurring occurrences in that budget's categories, even though their
+`budget_id` is null.
 
 **200 OK**
 

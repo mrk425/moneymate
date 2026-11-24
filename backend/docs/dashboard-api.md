@@ -19,8 +19,8 @@ total_spent_cents      = personal_spent_cents + group_share_cents
 remaining_budget_cents = budget_cents - total_spent_cents
 ```
 
-- `personal_spent_cents`: the student's personal expenses (`/api/v1/personal-expenses` with
-  `type: "expense"`) dated in `month`.
+- `personal_spent_cents`: the student's personal expenses, including posted recurring
+  occurrences (`/api/v1/personal-expenses` with `type: "expense"`), dated in `month`.
 - `total_income_cents`: the student's personal income entries (`type: "income"`) dated in
   `month`. Income does not reduce spending or add to the budget.
 - `group_share_cents`: the student's shares of group expenses created after share tracking began,
@@ -31,12 +31,12 @@ remaining_budget_cents = budget_cents - total_spent_cents
 - `remaining_budget_cents`: `null` when no budget is set. Negative means over budget.
 - `week_start` and `week_end`: Monday and Sunday of the current UTC week, even when `month`
   selects a historical month.
-- `weekly_spent_cents`: all expense entries dated in that week, including group shares,
+- `weekly_spent_cents`: all expense entries dated in that week, including recurring occurrences, group shares,
   historical settlement entries, and unlinked expenses. `weekly_budget_cents` sums all weekly budget categories and is `null` when
   there is no weekly budget. `weekly_remaining_budget_cents` is the difference, or `null`.
 - `groups`: every group the student is in, newest first, with their own `net_cents`
   calculated exactly as in `GET /api/v1/groups/{group_id}/balances` (positive: they are
-  owed; negative: they owe). A settlement changes the balance and records spending for its sender.
+  owed; negative: they owe). A settlement changes the balance.
   Not paginated, because a student belongs to a handful of groups.
 
 **200 OK**

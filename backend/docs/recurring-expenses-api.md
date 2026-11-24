@@ -4,7 +4,12 @@ Bills a user pays on a schedule (rent, phone, subscriptions), registered once in
 re-entered every period. Every route needs a bearer token, and users only ever see, edit, or delete
 their own. Someone else's recurring expense is reported as `recurring_expense_not_found`.
 
-Registering a recurring expense does not add anything to the user's transactions by itself.
+Each due date creates a personal expense with `source_type: "recurring"`, dated on that UTC
+day. New schedules post today's occurrence immediately if due today. The server processes
+due schedules at startup and every minute, catching up on dates missed while it was offline.
+Dates before a schedule was created or before this feature was enabled are not backfilled.
+Each occurrence counts in personal spending and every matching weekly or monthly category
+budget, report, and alert.
 
 **Body** (used by both `POST` and `PUT`; unknown fields are rejected)
 
@@ -31,7 +36,8 @@ Registering a recurring expense does not add anything to the user's transactions
 }
 ```
 
-`next_due_date` is calculated by the server: the first due date on or after today (UTC). Monthly
+`next_due_date` is calculated by the server: the first unposted due date after today (UTC)
+when today's occurrence has posted. Monthly
 and yearly bills keep the start day where the month allows it and otherwise fall on the month's last
 day, so a bill starting January 31 is due February 28, then March 31.
 
@@ -47,11 +53,14 @@ The requester's recurring expenses, soonest `next_due_date` first. Not paginated
 
 ## PUT /api/v1/recurring-expenses/{recurring_id}
 
-Replaces every field. `created_at` does not change. **200 OK** with the updated recurring expense.
+Replaces every field. `created_at` does not change. The new schedule applies from the next
+UTC day; previously posted personal expenses remain as recorded. **200 OK** with the updated
+recurring expense.
 
 ## DELETE /api/v1/recurring-expenses/{recurring_id}
 
-**204 No Content**, with an empty body.
+**204 No Content**, with an empty body. Future postings stop; previously posted personal
+expenses remain and may still be edited or deleted through the personal-expense routes.
 
 ## Errors
 

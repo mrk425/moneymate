@@ -40,7 +40,8 @@ std::int64_t spent(const drogon::orm::DbClientPtr& client,
                    std::optional<std::int64_t> budget_id = std::nullopt,
                    const std::string& category = "") {
     const std::string link = budget_id
-        ? " AND (budget_id = ? OR source_group_expense_id IS NOT NULL) AND category = ?" : "";
+        ? " AND (budget_id = ? OR source_group_expense_id IS NOT NULL OR "
+          "source_recurring_expense_id IS NOT NULL) AND category = ?" : "";
     const std::string sql = "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM user_expenses "
                             "WHERE user_id = ? AND type = 'expense'" + link +
                             (frequency == "weekly"
@@ -172,6 +173,13 @@ void BudgetAlertService::evaluateGroupShare(const drogon::orm::DbClientPtr& clie
     }
     if (isCurrent(date, "monthly")) evaluateOverall(client, user_id, "monthly");
     if (isCurrent(date, "weekly")) evaluateOverall(client, user_id, "weekly");
+}
+
+void BudgetAlertService::evaluateRecurringExpense(const drogon::orm::DbClientPtr& client,
+                                                  std::int64_t user_id,
+                                                  const std::string& category,
+                                                  const std::string& date) const {
+    evaluateGroupShare(client, user_id, category, date);
 }
 
 }  // namespace moneymate

@@ -3,6 +3,7 @@
 import socket
 import sys
 import tempfile
+import calendar
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -61,7 +62,10 @@ def run(server):
             assert rent["start_date"] == rent["next_due_date"] == future, rent
 
             status, phone = request(base, "POST", ROUTE, bill("Phone", "utilities", 5500, "monthly", today), alice)
-            assert status == 201 and phone["next_due_date"] == today, (status, phone)
+            next_year = int(today[:4]) + (int(today[5:7]) == 12)
+            next_month = int(today[5:7]) % 12 + 1
+            next_phone = f"{next_year:04d}-{next_month:02d}-{min(int(today[8:]), calendar.monthrange(next_year, next_month)[1]):02d}"
+            assert status == 201 and phone["next_due_date"] == next_phone, (status, phone)
             status, bob_gym = request(base, "POST", ROUTE, bill("Gym", "other", 2999, "weekly", today), bob)
             assert status == 201, (status, bob_gym)
 
@@ -91,9 +95,11 @@ def run(server):
             expect_error(request(base, "DELETE", f"{ROUTE}/{rent['id']}", token=alice),
                          404, "recurring_expense_not_found")
 
-            # Registering a bill does not add a transaction by itself.
+            # Today's due bill was posted once; future schedules have no entry yet.
             status, entries = request(base, "GET", "/api/v1/personal-expenses", token=alice)
-            assert status == 200 and entries["items"] == [], entries
+            assert status == 200 and len(entries["items"]) == 1, entries
+            assert entries["items"][0]["source_type"] == "recurring", entries
+            assert entries["items"][0]["date"] == today and entries["items"][0]["amount_cents"] == 5500
         finally:
             stop(process)
 
@@ -102,6 +108,8 @@ def run(server):
         try:
             status, listed = request(base, "GET", ROUTE, token=alice)
             assert status == 200 and listed == {"items": [edited]}, listed
+            status, entries = request(base, "GET", "/api/v1/personal-expenses", token=alice)
+            assert status == 200 and len(entries["items"]) == 1, entries
         finally:
             stop(process)
 

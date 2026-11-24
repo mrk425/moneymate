@@ -26,6 +26,10 @@ class BudgetAlertService {
                             std::int64_t user_id,
                             const std::string& category,
                             const std::string& date) const;
+    void evaluateRecurringExpense(const drogon::orm::DbClientPtr& client,
+                                  std::int64_t user_id,
+                                  const std::string& category,
+                                  const std::string& date) const;
 };
 
 }  // namespace moneymate

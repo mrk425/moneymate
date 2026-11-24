@@ -215,6 +215,9 @@ if(BUILD_TESTING)
     add_test(NAME recurring_expenses_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/recurring_expenses_integration.py
             $<TARGET_FILE:moneymate_server>)
+    add_test(NAME recurring_posting_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/recurring_posting_integration.py
+            $<TARGET_FILE:moneymate_server>)
     add_test(NAME budgets_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/budgets_integration.py
             $<TARGET_FILE:moneymate_server>)
