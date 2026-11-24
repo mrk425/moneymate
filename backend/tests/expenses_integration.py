@@ -175,10 +175,11 @@ def run(server):
             assert status == 201, (status, uneven)
             assert set(uneven) == {
                 "id", "group_id", "title", "description", "amount_cents",
-                "paid_by_user_id", "created_at", "splits",
+                "paid_by_user_id", "created_at", "splits", "category",
             }, uneven
             assert uneven["group_id"] == group["id"]
             assert uneven["title"] == "Dinner" and uneven["description"] == "cabin meal"
+            assert uneven["category"] == "other"
             assert "receipt_path" not in uneven
             assert [item["user_id"] for item in uneven["splits"]] == sorted(
                 [payer_id, alpha_id, beta_id]

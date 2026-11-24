@@ -45,6 +45,7 @@ struct ExpenseCreateInput {
     std::int64_t amount_cents;
     std::int64_t paid_by_user_id;
     std::vector<ExpenseSplitInput> splits;
+    std::optional<std::string> category;
 };
 
 struct PersonalExpenseInput {
@@ -89,6 +90,7 @@ struct BudgetCategoryInput {
 struct BudgetInput {
     std::string name;
     std::vector<BudgetCategoryInput> categories;
+    std::optional<std::string> frequency;
 };
 
 struct SettlementCreateInput {

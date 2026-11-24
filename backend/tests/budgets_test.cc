@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
         insertUser(2);
 
         const auto input = moneymate::validateBudget(budgetJson());
+        require(!input.frequency, "omitted frequency should use the monthly default");
         require(input.categories[0].category == "dining" && input.categories[1].category == "other",
                 "categories were not normalized");
         expectError([&] { moneymate::validateBudget(budgetJson(false)); },
@@ -77,14 +78,36 @@ int main(int argc, char** argv) {
         duplicate["categories"].append(duplicate["categories"][0]);
         expectError([&] { moneymate::validateBudget(duplicate); },
                     drogon::k400BadRequest, "duplicate_category");
+        for (const auto& invalid : {"daily", "Monthly", ""}) {
+            auto bad = budgetJson();
+            bad["frequency"] = invalid;
+            expectError([&] { moneymate::validateBudget(bad); },
+                        drogon::k400BadRequest, "invalid_frequency");
+        }
+        auto bad_type = budgetJson();
+        bad_type["frequency"] = Json::nullValue;
+        expectError([&] { moneymate::validateBudget(bad_type); },
+                    drogon::k400BadRequest, "invalid_frequency");
 
         moneymate::BudgetRepository repository;
         const auto first = repository.create(1, input);
+        require(first.frequency == "monthly", "new budget did not default to monthly");
         const auto second = repository.create(1, {"Second", {{"other", 5000}}});
         repository.create(2, {"Private", {{"other", 9999}}});
         require(repository.listForUser(1, 1, 1)[0].id == second.id, "budget ordering failed");
         require(repository.listForUser(1, 2, 1)[0].id == first.id, "budget pagination failed");
         require(!repository.findForUser(2, first.id), "budget ownership leaked");
+
+        const auto weekly = repository.create(1, {"Weekly", {{"other", 3000}}, "weekly"});
+        require(weekly.frequency == "weekly" &&
+                    repository.findForUser(1, weekly.id)->frequency == "weekly",
+                "weekly budget was not stored");
+        require(repository.replace(1, weekly.id, {"Weekly edited", {{"other", 3500}}})
+                    .second->frequency == "weekly",
+                "omitted PUT frequency changed a weekly budget");
+        require(repository.replace(1, weekly.id, {"Changed", {{"other", 3500}}, "monthly"})
+                    .second->frequency == "monthly",
+                "explicit frequency change failed");
 
         const auto [replace_result, replaced] = repository.replace(
             1, first.id, {"Updated", {{"groceries", 30000}, {"other", 12000}}});

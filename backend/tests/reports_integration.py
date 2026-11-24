@@ -1,4 +1,4 @@
-"""Monthly JSON and CSV budget report checks."""
+"""Monthly and weekly JSON and CSV budget report checks."""
 
 import json
 import os
@@ -9,7 +9,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SECRET = "test-only-secret-0123456789abcdef0123456789abcdef"
@@ -82,6 +82,35 @@ def run(server):
             csv_route = f"/api/v1/reports/{year}/{month}.csv?budget_id={budget['id']}"
             status, csv = request(base, "GET", csv_route, token=alice["token"], decode=False)
             assert status == 200 and "dining,20000,12000,8000\r\n" in csv, (status, csv)
+
+            status, weekly = request(base, "POST", "/api/v1/budgets", {
+                "name": "Weekly", "frequency": "weekly", "categories": [
+                    {"category": "dining", "planned_amount_cents": 15000},
+                    {"category": "other", "planned_amount_cents": 5000}]}, alice["token"])
+            assert status == 201 and weekly["frequency"] == "weekly", (status, weekly)
+            status, _ = request(base, "POST", "/api/v1/personal-expenses", {
+                "title": "Weekly dinner", "category": "dining", "amount_cents": 3000,
+                "date": today, "budget_id": weekly["id"]}, alice["token"])
+            assert status == 201
+            week_start = (datetime.now(timezone.utc).date() - timedelta(days=datetime.now(timezone.utc).weekday())).isoformat()
+            week_route = f"/api/v1/reports/weekly?budget_id={weekly['id']}&week_start={week_start}"
+            status, weekly_report = request(base, "GET", week_route, token=alice["token"])
+            assert status == 200 and weekly_report["week_start"] == week_start, (status, weekly_report)
+            assert weekly_report["totals"]["actual_amount_cents"] == 3000, weekly_report
+            status, week_csv = request(base, "GET", week_route.replace("weekly?", "weekly.csv?"),
+                                       token=alice["token"], decode=False)
+            assert status == 200 and "dining,15000,3000,12000\r\n" in week_csv, (status, week_csv)
+            for bad_route, code in [
+                (f"/api/v1/reports/weekly?budget_id={weekly['id']}&week_start={today}", "invalid_week_start")
+                if today != week_start else
+                (f"/api/v1/reports/weekly?budget_id={weekly['id']}&week_start=bad", "invalid_week_start"),
+                (f"/api/v1/reports/weekly?budget_id={budget['id']}&week_start={week_start}", "budget_period_mismatch"),
+                (f"/api/v1/reports/{year}/{month}?budget_id={weekly['id']}", "budget_period_mismatch"),
+            ]:
+                status, error = request(base, "GET", bad_route, token=alice["token"])
+                assert status == 400 and error["error"]["code"] == code, (status, error)
+            status, error = request(base, "GET", week_route, token=bob["token"])
+            assert status == 404 and error["error"]["code"] == "budget_not_found", (status, error)
         finally:
             process.terminate(); process.wait(timeout=5)
 

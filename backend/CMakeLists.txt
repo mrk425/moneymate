@@ -45,6 +45,7 @@ add_library(moneymate_core OBJECT
     src/GoalContributionService.cc
     src/BudgetRepository.cc
     src/BudgetService.cc
+    src/BudgetPeriod.cc
     src/NotificationRepository.cc
     src/NotificationService.cc
     src/BudgetAlertService.cc
@@ -214,6 +215,9 @@ if(BUILD_TESTING)
     add_test(NAME recurring_expenses_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/recurring_expenses_integration.py
             $<TARGET_FILE:moneymate_server>)
+    add_test(NAME recurring_posting_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/recurring_posting_integration.py
+            $<TARGET_FILE:moneymate_server>)
     add_test(NAME budgets_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/budgets_integration.py
             $<TARGET_FILE:moneymate_server>)
@@ -225,6 +229,9 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME spending_by_category_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/spending_by_category_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME group_share_spending_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/group_share_spending_integration.py
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME savings_goals_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/savings_goals_integration.py

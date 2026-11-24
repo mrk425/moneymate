@@ -1,4 +1,5 @@
 #include "moneymate/BudgetRepository.h"
+#include "moneymate/BudgetPeriod.h"
 #include "moneymate/Database.h"
 #include "moneymate/Errors.h"
 #include "moneymate/ReportService.h"
@@ -79,6 +80,45 @@ int main(int argc, char** argv) {
             throw std::runtime_error("invalid report month accepted");
         } catch (const moneymate::DomainError& error) {
             require(error.code() == "invalid_report_period", "wrong period error");
+        }
+        const auto year_week = moneymate::weekForDate("2026-01-01");
+        require(year_week.start == "2025-12-29" && year_week.end == "2026-01-04" &&
+                    year_week.next_start == "2026-01-05", "week crossing a year is wrong");
+        const auto weekly = budgets.create(1, {"Weekly", {{"dining", 15000}, {"other", 5000}}, "weekly"});
+        insertExpense(1, weekly.id, "dining", 2000, "2025-12-29");
+        insertExpense(1, weekly.id, "dining", 3000, "2026-01-04");
+        insertExpense(1, weekly.id, "dining", 4000, "2026-01-05");
+        insertExpense(1, std::nullopt, "dining", 6000, "2026-01-01");
+        const auto weekly_report = service.weekly(1, weekly.id, "2025-12-29");
+        require(weekly_report["week_start"].asString() == "2025-12-29" &&
+                    weekly_report["week_end"].asString() == "2026-01-04" &&
+                    weekly_report["totals"]["actual_amount_cents"].asInt64() == 5000,
+                "weekly report includes wrong dates or unlinked expenses");
+        require(service.weeklyCsv(1, weekly.id, "2025-12-29").find(
+                    "dining,15000,5000,10000\r\n") != std::string::npos,
+                "weekly CSV is wrong");
+        for (const auto& date : {"2026-01-01", "2026-02-30", "bad"}) {
+            try {
+                service.weekly(1, weekly.id, date);
+                throw std::runtime_error("invalid week start accepted");
+            } catch (const moneymate::DomainError& error) {
+                require(error.code() == "invalid_week_start", "wrong week error");
+            }
+        }
+        try {
+            service.weekly(2, weekly.id, "2025-12-29");
+            throw std::runtime_error("weekly report leaked another user's budget");
+        } catch (const moneymate::DomainError& error) {
+            require(error.code() == "budget_not_found", "wrong weekly ownership error");
+        }
+        for (int mismatch = 0; mismatch < 2; ++mismatch) {
+            try {
+                if (mismatch == 0) service.monthly(1, weekly.id, 2026, 1);
+                else service.weekly(1, budget.id, "2025-12-29");
+                throw std::runtime_error("wrong-frequency report accepted");
+            } catch (const moneymate::DomainError& error) {
+                require(error.code() == "budget_period_mismatch", "wrong frequency error");
+            }
         }
         const auto overflow = budgets.create(
             1, {"Overflow", {{"dining", std::numeric_limits<std::int64_t>::max()},

@@ -14,6 +14,7 @@ Json::Value budgetJson(const BudgetRecord& budget) {
     Json::Value value(Json::objectValue);
     value["id"] = Json::Int64(budget.id);
     value["name"] = budget.name;
+    value["frequency"] = budget.frequency;
     value["categories"] = Json::Value(Json::arrayValue);
     for (const auto& category : budget.categories) {
         Json::Value item(Json::objectValue);

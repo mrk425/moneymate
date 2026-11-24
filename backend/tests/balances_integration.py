@@ -225,25 +225,24 @@ def run(server):
             }
             status, personal = request(base, "GET", "/api/v1/personal-expenses", token=alpha_token)
             assert status == 200 and len(personal["items"]) == 1, (status, personal)
-            settlement_expense = personal["items"][0]
-            assert settlement_expense["source_type"] == "group_settlement", settlement_expense
-            assert settlement_expense["title"] == "Settlement: Shared Trip", settlement_expense
-            assert settlement_expense["category"] == "other" and settlement_expense["budget_id"] is None
-            assert settlement_expense["amount_cents"] == 33, settlement_expense
+            share = personal["items"][0]
+            assert share["source_type"] == "group_share" and share["title"] == "Shared cost", share
+            assert share["category"] == "other" and share["budget_id"] is None
+            assert share["amount_cents"] == 33, share
             status, payer_personal = request(base, "GET", "/api/v1/personal-expenses", token=payer_token)
-            assert status == 200 and payer_personal["items"] == [], payer_personal
+            assert status == 200 and payer_personal["items"][0]["amount_cents"] == 34, payer_personal
             immutable_body = {
                 "title": "Changed", "category": "other", "amount_cents": 1,
-                "date": settlement_expense["date"],
+                "date": share["date"],
             }
             expect_error(request(base, "PUT",
-                                 f"/api/v1/personal-expenses/{settlement_expense['id']}",
+                                 f"/api/v1/personal-expenses/{share['id']}",
                                  immutable_body, alpha_token),
-                         422, "settlement_expense_immutable")
+                         422, "group_share_immutable")
             expect_error(request(base, "DELETE",
-                                 f"/api/v1/personal-expenses/{settlement_expense['id']}",
+                                 f"/api/v1/personal-expenses/{share['id']}",
                                  token=alpha_token),
-                         422, "settlement_expense_immutable")
+                         422, "group_share_immutable")
 
             status, created = request(base, "POST", settle_route,
                                       settlement(beta_id, payer_id, 33), beta_token)

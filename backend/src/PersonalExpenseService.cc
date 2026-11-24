@@ -28,7 +28,9 @@ namespace moneymate
             value["budget_id"] = expense.budget_id
                                      ? Json::Value(Json::Int64(*expense.budget_id))
                                      : Json::Value(Json::nullValue);
-            value["source_type"] = expense.source_settlement_id ? "group_settlement" : "personal";
+            value["source_type"] = expense.source_recurring_expense_id ? "recurring" :
+                (expense.source_group_expense_id ? "group_share" :
+                (expense.source_settlement_id ? "group_settlement" : "personal"));
             return value;
         }
 
@@ -82,6 +84,11 @@ namespace moneymate
             throw DomainError(drogon::k422UnprocessableEntity, "settlement_expense_immutable",
                               "Settlement-derived expenses may only change category and budget");
         }
+        if (existing->source_group_expense_id)
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "group_share_immutable",
+                              "Group shares may only change category");
+        }
         if (input.budget_id)
             BudgetService().requireCategory(requester_user_id, *input.budget_id, input.category);
         const auto updated = repository.update(requester_user_id, expense_id, input);
@@ -104,6 +111,11 @@ namespace moneymate
             throw DomainError(drogon::k422UnprocessableEntity, "settlement_expense_immutable",
                               "Settlement-derived expenses cannot be deleted");
         }
+        if (existing->source_group_expense_id)
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "group_share_immutable",
+                              "Group shares cannot be deleted");
+        }
         if (!repository.remove(requester_user_id, expense_id))
             throw expenseNotFound();
         LOG_INFO << "personal_expense.deleted user_id=" << requester_user_id
@@ -122,6 +134,11 @@ namespace moneymate
         {
             throw DomainError(drogon::k422UnprocessableEntity, "income_cannot_be_budgeted",
                               "Income entries cannot be linked to a budget");
+        }
+        if (existing->source_group_expense_id && input.budget_id)
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "group_share_auto_budgeted",
+                              "Group shares count in matching category budgets automatically");
         }
         if (input.budget_id)
             BudgetService().requireCategory(requester_user_id, *input.budget_id, input.category);

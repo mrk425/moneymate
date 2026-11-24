@@ -7,6 +7,7 @@ can only ever read, change, or delete their own rows.
 
 #include "moneymate/Database.h"
 #include "moneymate/BudgetAlertService.h"
+#include "moneymate/BudgetPeriod.h"
 #include "moneymate/DashboardService.h"
 
 #include <drogon/orm/Result.h>
@@ -17,7 +18,7 @@ namespace moneymate
     {
         constexpr const char *kColumns =
             "id, user_id, title, category, amount_cents, date, created_at, type, "
-            "budget_id, source_settlement_id";
+            "budget_id, source_settlement_id, source_group_expense_id, source_recurring_expense_id";
 
         PersonalExpenseRecord recordFromRow(const drogon::orm::Row &row)
         {
@@ -34,18 +35,39 @@ namespace moneymate
                         : std::optional<std::int64_t>{row["budget_id"].as<std::int64_t>()},
                     row["source_settlement_id"].isNull()
                         ? std::optional<std::int64_t>{}
-                        : std::optional<std::int64_t>{row["source_settlement_id"].as<std::int64_t>()}};
+                        : std::optional<std::int64_t>{row["source_settlement_id"].as<std::int64_t>()},
+                    row["source_group_expense_id"].isNull()
+                        ? std::optional<std::int64_t>{}
+                        : std::optional<std::int64_t>{row["source_group_expense_id"].as<std::int64_t>()},
+                    row["source_recurring_expense_id"].isNull()
+                        ? std::optional<std::int64_t>{}
+                        : std::optional<std::int64_t>{row["source_recurring_expense_id"].as<std::int64_t>()}};
         }
 
         void evaluateAlert(const drogon::orm::DbClientPtr &client,
                            const PersonalExpenseRecord &record)
         {
-            if (record.type == "expense" && record.budget_id &&
-                record.date.size() >= 7 && record.date.substr(0, 7) == currentUtcMonth())
+            if (record.type != "expense") return;
+            const auto alerts = BudgetAlertService();
+            if (record.source_group_expense_id)
             {
-                BudgetAlertService().evaluateCurrentMonth(
-                    client, record.user_id, *record.budget_id, record.category);
+                alerts.evaluateGroupShare(client, record.user_id, record.category, record.date);
+                return;
             }
+            if (record.source_recurring_expense_id)
+            {
+                alerts.evaluateRecurringExpense(client, record.user_id, record.category, record.date);
+                return;
+            }
+            if (record.budget_id)
+                alerts.evaluateForExpense(client, record.user_id, *record.budget_id,
+                                          record.category, record.date);
+            if (record.date.substr(0, 7) == currentUtcMonth())
+                alerts.evaluateOverall(client, record.user_id, "monthly");
+            const auto week = currentWeek();
+            if (record.date.substr(0, 10) >= week.start &&
+                record.date.substr(0, 10) < week.next_start)
+                alerts.evaluateOverall(client, record.user_id, "weekly");
         }
     } // namespace
 
@@ -83,12 +105,17 @@ namespace moneymate
         const auto rows = Database::instance().client()->execSqlSync(
             std::string("SELECT ") + kColumns +
                 " FROM user_expenses WHERE user_id = ? "
-                "AND (? = 0 OR budget_id = ?) "
+                "AND (? = 0 OR budget_id = ? OR "
+                "((source_group_expense_id IS NOT NULL OR "
+                "source_recurring_expense_id IS NOT NULL) AND EXISTS ("
+                "SELECT 1 FROM budget_categories c WHERE c.budget_id = ? "
+                "AND c.category = user_expenses.category))) "
                 "AND (? = '' OR substr(date, 1, 7) = ?) "
                 "AND (? = '' OR category = ?) "
                 "ORDER BY date DESC, id DESC LIMIT ? OFFSET ?",
             user_id,
             filter.budget_id.value_or(0), filter.budget_id.value_or(0),
+            filter.budget_id.value_or(0),
             filter.month.value_or(""), filter.month.value_or(""),
             filter.category.value_or(""), filter.category.value_or(""),
             page_size, offset);
@@ -128,10 +155,15 @@ namespace moneymate
         const auto rows = transaction->execSqlSync(
             std::string("UPDATE user_expenses SET title = ?, category = ?, amount_cents = ?, date = ?, type = ?, "
                         "budget_id = ? "
-                        "WHERE id = ? AND user_id = ? RETURNING ") +
+                        "WHERE id = ? AND user_id = ? AND source_group_expense_id IS NULL RETURNING ") +
                 kColumns,
             input.title, input.category, input.amount_cents, input.date, input.type, input.budget_id,
             expense_id, user_id);
+        if (rows.empty())
+        {
+            transaction->rollback();
+            return std::nullopt;
+        }
         const auto updated = recordFromRow(rows[0]);
         evaluateAlert(transaction, before);
         evaluateAlert(transaction, updated);
@@ -160,10 +192,13 @@ namespace moneymate
         }
         const auto before = recordFromRow(before_rows[0]);
         const auto rows = transaction->execSqlSync(
-            std::string("UPDATE user_expenses SET category = ?, budget_id = ? "
-                        "WHERE id = ? AND user_id = ? AND type = 'expense' RETURNING ") +
+            std::string("UPDATE user_expenses SET category = ?, budget_id = ?, "
+                        "group_category_override = CASE WHEN source_group_expense_id IS NOT NULL "
+                        "THEN 1 ELSE group_category_override END "
+                        "WHERE id = ? AND user_id = ? AND type = 'expense' "
+                        "AND (source_group_expense_id IS NULL OR ? IS NULL) RETURNING ") +
                 kColumns,
-            input.category, input.budget_id, expense_id, user_id);
+            input.category, input.budget_id, expense_id, user_id, input.budget_id);
         if (rows.empty())
         {
             transaction->rollback();
@@ -195,8 +230,14 @@ namespace moneymate
                 return false;
             }
             const auto before = recordFromRow(rows[0]);
-            transaction->execSqlSync(
-                "DELETE FROM user_expenses WHERE id = ? AND user_id = ?", expense_id, user_id);
+            const auto result = transaction->execSqlSync(
+                "DELETE FROM user_expenses WHERE id = ? AND user_id = ? "
+                "AND source_group_expense_id IS NULL", expense_id, user_id);
+            if (result.affectedRows() == 0)
+            {
+                transaction->rollback();
+                return false;
+            }
             evaluateAlert(transaction, before);
             return true;
         }

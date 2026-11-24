@@ -3,6 +3,7 @@
 #include "moneymate/OcrWorker.h"
 #include "moneymate/ReceiptScanController.h"
 #include "moneymate/ReceiptStorageService.h"
+#include "moneymate/RecurringExpenseService.h"
 #include "moneymate/Token.h"
 
 #include <drogon/drogon.h>
@@ -41,6 +42,20 @@ int main(int argc, char **argv)
                 if (!error.empty())
                     LOG_WARN << "PaddleOCR warm-up failed: " << error;
             });
+        });
+        drogon::app().registerBeginningAdvice([] {
+            const auto post = [] {
+                try
+                {
+                    moneymate::RecurringExpenseService().postDueThrough();
+                }
+                catch (const std::exception &error)
+                {
+                    LOG_ERROR << "Recurring expense posting failed: " << error.what();
+                }
+            };
+            post();
+            drogon::app().getLoop()->runEvery(60.0, post);
         });
         // INFO logs are written to the process console, which Docker exposes via
         // `docker logs`. Never include passwords, bearer tokens, or request bodies.

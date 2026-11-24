@@ -32,7 +32,8 @@ BudgetRecord recordFromRow(const drogon::orm::DbClientPtr& client,
     return {id,
             row["user_id"].as<std::int64_t>(),
             row["name"].as<std::string>(),
-            loadCategories(client, id)};
+            loadCategories(client, id),
+            row["frequency"].as<std::string>()};
 }
 
 }  // namespace
@@ -41,8 +42,9 @@ BudgetRecord BudgetRepository::create(std::int64_t user_id, const BudgetInput& i
     auto transaction = Database::instance().transaction();
     try {
         const auto rows = transaction->execSqlSync(
-            "INSERT INTO budgets(user_id, name) VALUES (?, ?) RETURNING id, user_id, name",
-            user_id, input.name);
+            "INSERT INTO budgets(user_id, name, frequency) VALUES (?, ?, ?) "
+            "RETURNING id, user_id, name, frequency",
+            user_id, input.name, input.frequency.value_or("monthly"));
         const auto budget_id = rows[0]["id"].as<std::int64_t>();
         for (const auto& category : input.categories) {
             transaction->execSqlSync(
@@ -51,9 +53,11 @@ BudgetRecord BudgetRepository::create(std::int64_t user_id, const BudgetInput& i
                 budget_id, category.category, category.planned_amount_cents);
         }
         for (const auto& category : input.categories) {
-            BudgetAlertService().evaluateCurrentMonth(
+            BudgetAlertService().evaluateCurrentPeriod(
                 transaction, user_id, budget_id, category.category);
         }
+        BudgetAlertService().evaluateOverall(transaction, user_id,
+                                             input.frequency.value_or("monthly"));
         return recordFromRow(transaction, rows[0]);
     } catch (...) {
         transaction->rollback();
@@ -67,7 +71,7 @@ std::vector<BudgetRecord> BudgetRepository::listForUser(std::int64_t user_id,
     const auto client = Database::instance().client();
     const auto offset = (page - 1) * page_size;
     const auto rows = client->execSqlSync(
-        "SELECT id, user_id, name FROM budgets WHERE user_id = ? "
+        "SELECT id, user_id, name, frequency FROM budgets WHERE user_id = ? "
         "ORDER BY id DESC LIMIT ? OFFSET ?",
         user_id, page_size, offset);
     std::vector<BudgetRecord> budgets;
@@ -82,7 +86,7 @@ std::optional<BudgetRecord> BudgetRepository::findForUser(std::int64_t user_id,
                                                            std::int64_t budget_id) const {
     const auto client = Database::instance().client();
     const auto rows = client->execSqlSync(
-        "SELECT id, user_id, name FROM budgets WHERE id = ? AND user_id = ?",
+        "SELECT id, user_id, name, frequency FROM budgets WHERE id = ? AND user_id = ?",
         budget_id, user_id);
     if (rows.empty()) {
         return std::nullopt;
@@ -95,7 +99,7 @@ std::pair<BudgetReplaceResult, std::optional<BudgetRecord>> BudgetRepository::re
     auto transaction = Database::instance().transaction();
     try {
         const auto rows = transaction->execSqlSync(
-            "SELECT id, user_id, name FROM budgets WHERE id = ? AND user_id = ?",
+            "SELECT id, user_id, name, frequency FROM budgets WHERE id = ? AND user_id = ?",
             budget_id, user_id);
         if (rows.empty()) {
             transaction->rollback();
@@ -121,7 +125,10 @@ std::pair<BudgetReplaceResult, std::optional<BudgetRecord>> BudgetRepository::re
             }
         }
 
-        transaction->execSqlSync("UPDATE budgets SET name = ? WHERE id = ?", input.name, budget_id);
+        const auto old_frequency = rows[0]["frequency"].as<std::string>();
+        const auto frequency = input.frequency.value_or(old_frequency);
+        transaction->execSqlSync("UPDATE budgets SET name = ?, frequency = ? WHERE id = ?",
+                                 input.name, frequency, budget_id);
         for (const auto& category : input.categories) {
             transaction->execSqlSync(
                 "INSERT INTO budget_categories(budget_id, category, planned_amount_cents) "
@@ -143,12 +150,15 @@ std::pair<BudgetReplaceResult, std::optional<BudgetRecord>> BudgetRepository::re
         }
 
         for (const auto& category : input.categories) {
-            BudgetAlertService().evaluateCurrentMonth(
+            BudgetAlertService().evaluateCurrentPeriod(
                 transaction, user_id, budget_id, category.category);
         }
+        BudgetAlertService().evaluateOverall(transaction, user_id, frequency);
+        if (frequency != old_frequency)
+            BudgetAlertService().evaluateOverall(transaction, user_id, old_frequency);
 
         const auto updated = transaction->execSqlSync(
-            "SELECT id, user_id, name FROM budgets WHERE id = ?", budget_id);
+            "SELECT id, user_id, name, frequency FROM budgets WHERE id = ?", budget_id);
         return {BudgetReplaceResult::Replaced, recordFromRow(transaction, updated[0])};
     } catch (...) {
         transaction->rollback();
@@ -161,7 +171,7 @@ BudgetDeleteResult BudgetRepository::remove(std::int64_t user_id,
     auto transaction = Database::instance().transaction();
     try {
         const auto found = transaction->execSqlSync(
-            "SELECT 1 FROM budgets WHERE id = ? AND user_id = ?", budget_id, user_id);
+            "SELECT frequency FROM budgets WHERE id = ? AND user_id = ?", budget_id, user_id);
         if (found.empty()) {
             transaction->rollback();
             return BudgetDeleteResult::NotFound;
@@ -174,6 +184,8 @@ BudgetDeleteResult BudgetRepository::remove(std::int64_t user_id,
             return BudgetDeleteResult::InUse;
         }
         transaction->execSqlSync("DELETE FROM budgets WHERE id = ?", budget_id);
+        BudgetAlertService().evaluateOverall(transaction, user_id,
+                                             found[0]["frequency"].as<std::string>());
         return BudgetDeleteResult::Deleted;
     } catch (...) {
         transaction->rollback();

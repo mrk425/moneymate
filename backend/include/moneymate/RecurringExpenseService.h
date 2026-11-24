@@ -27,6 +27,8 @@ class RecurringExpenseService {
                        std::int64_t recurring_id,
                        const RecurringExpenseInput& input) const;
     void remove(std::int64_t requester_user_id, std::int64_t recurring_id) const;
+    // Post every unprocessed due occurrence through the service's UTC date.
+    void postDueThrough() const;
 
   private:
     std::string today_;

@@ -6,6 +6,7 @@ user's net balance in each group, calculated the same way as GET /groups/{id}/ba
 #include "moneymate/DashboardService.h"
 
 #include "moneymate/BalanceService.h"
+#include "moneymate/BudgetPeriod.h"
 #include "moneymate/Database.h"
 #include "moneymate/Errors.h"
 #include "moneymate/SettlementRepository.h"
@@ -30,14 +31,16 @@ namespace moneymate
         std::int64_t personalTotalCents(std::int64_t user_id,
                                         const std::string &type,
                                         const std::string &month,
-                                        bool settlement_derived = false)
+                                        bool group_derived = false)
         {
             const auto rows = Database::instance().client()->execSqlSync(
                 "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM user_expenses "
                 "WHERE user_id = ? AND type = ? AND substr(date, 1, 7) = ? "
-                "AND ((? = 1 AND source_settlement_id IS NOT NULL) OR "
-                "(? = 0 AND source_settlement_id IS NULL))",
-                user_id, type, month, settlement_derived ? 1 : 0, settlement_derived ? 1 : 0);
+                "AND ((? = 1 AND (source_settlement_id IS NOT NULL OR "
+                "source_group_expense_id IS NOT NULL)) OR "
+                "(? = 0 AND source_settlement_id IS NULL AND "
+                "source_group_expense_id IS NULL))",
+                user_id, type, month, group_derived ? 1 : 0, group_derived ? 1 : 0);
             return rows[0]["total"].as<std::int64_t>();
         }
 
@@ -46,13 +49,24 @@ namespace moneymate
             return personalTotalCents(user_id, "expense", month, true);
         }
 
-        std::optional<std::int64_t> budgetCents(std::int64_t user_id)
+        std::int64_t weeklySpentCents(std::int64_t user_id, const BudgetPeriod& week)
+        {
+            const auto rows = Database::instance().client()->execSqlSync(
+                "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM user_expenses "
+                "WHERE user_id = ? AND type = 'expense' "
+                "AND substr(date, 1, 10) >= ? AND substr(date, 1, 10) < ?",
+                user_id, week.start, week.next_start);
+            return rows[0]["total"].as<std::int64_t>();
+        }
+
+        std::optional<std::int64_t> budgetCents(std::int64_t user_id,
+                                                const std::string& frequency)
         {
             const auto rows = Database::instance().client()->execSqlSync(
                 "SELECT SUM(c.planned_amount_cents) AS total "
                 "FROM budget_categories c JOIN budgets b ON b.id = c.budget_id "
-                "WHERE b.user_id = ?",
-                user_id);
+                "WHERE b.user_id = ? AND b.frequency = ?",
+                user_id, frequency);
             if (rows[0]["total"].isNull())
                 return std::nullopt;
             return rows[0]["total"].as<std::int64_t>();
@@ -135,7 +149,10 @@ namespace moneymate
         const auto personal = personalTotalCents(user_id, "expense", month);
         const auto group_share = groupShareCents(user_id, month);
         const auto spent = checkedAdd(personal, group_share);
-        const auto budget = budgetCents(user_id);
+        const auto budget = budgetCents(user_id, "monthly");
+        const auto week = currentWeek();
+        const auto weekly_spent = weeklySpentCents(user_id, week);
+        const auto weekly_budget = budgetCents(user_id, "weekly");
 
         Json::Value response(Json::objectValue);
         response["month"] = month;
@@ -145,6 +162,12 @@ namespace moneymate
         response["total_income_cents"] = Json::Int64(personalTotalCents(user_id, "income", month));
         response["budget_cents"] = optionalCents(budget);
         response["remaining_budget_cents"] = optionalCents(remainingBudgetCents(budget, spent));
+        response["week_start"] = week.start;
+        response["week_end"] = week.end;
+        response["weekly_spent_cents"] = Json::Int64(weekly_spent);
+        response["weekly_budget_cents"] = optionalCents(weekly_budget);
+        response["weekly_remaining_budget_cents"] =
+            optionalCents(remainingBudgetCents(weekly_budget, weekly_spent));
         response["groups"] = groupBalances(user_id);
         return response;
     }

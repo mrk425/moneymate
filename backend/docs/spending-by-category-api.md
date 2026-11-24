@@ -11,13 +11,13 @@ cents.
 
 **What counts as spending**
 
-Every personal entry with `type: "expense"` dated in the range, including the entries created when
-the student settles a group debt. Income is left out. This is the same rule as the month-end
+Every spending entry with `type: "expense"` dated in the range, including posted recurring
+occurrences, the student's shares of new group expenses, and historical settlement-derived entries. New settlements do not add
+spending. Income is left out. This is the same rule as the month-end
 report, so for a whole month the totals match `spending_by_category` in
 `GET /api/v1/reports/month-end`.
 
-The student's share of a group expense is not counted until they settle it, as everywhere else in
-the app.
+Group expenses created before share tracking began are not backfilled.
 
 **200 OK**
 

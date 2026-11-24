@@ -1,12 +1,17 @@
 # Personal Expenses API
 
-A user's own income and spending, separate from group expenses. Every route needs a bearer token, and
+A user's income and spending, including their share of new group expenses. Every route needs a bearer token, and
 users only ever see, edit, or delete their own expenses. Someone else's expense is reported as
 `expense_not_found`, so its existence is never revealed.
 
 A personal expense does not need a budget. When `budget_id` is provided, the budget must belong
-to the user and contain the expense category. Settlement payments also appear here for the sender;
-their amount, title, date, and type are immutable, but their category and budget may be changed.
+to the user and contain the expense category. Group shares have `source_type: "group_share"` and
+count automatically in every owned budget with their category. The member can change that
+category using the budget-link route with a null `budget_id`, but cannot change the share's amount,
+date, title, type, or set a single budget link. Older settlement-derived entries remain in history
+with `source_type: "group_settlement"`; new settlements are transfers and do not appear here.
+Automatically posted recurring expenses have `source_type: "recurring"`; each occurrence can be
+edited or deleted like an ordinary personal expense without changing its schedule or future posts.
 
 **Expense body** (used by both `POST` and `PUT`; unknown fields are rejected)
 
@@ -42,7 +47,9 @@ Adds an expense. **201 Created** with the expense.
 ## GET /api/v1/personal-expenses?page=1&page_size=50&budget_id=7&month=2026-11&category=dining
 
 Lists the requester's expenses, newest `date` first. `page_size` defaults to 50 and is capped at 100.
-The budget, month, and category filters are optional and may be combined.
+The budget, month, and category filters are optional and may be combined. A budget filter also
+includes group shares and recurring occurrences in that budget's categories, even though their
+`budget_id` is null.
 
 **200 OK**
 
@@ -62,7 +69,9 @@ Deletes one of the requester's expenses. **204 No Content**, with an empty body.
 ## PUT /api/v1/personal-expenses/{expense_id}/budget
 
 Accepts `{ "category": "dining", "budget_id": 7 }`. Use a null budget ID to leave an expense
-unbudgeted while changing its category. This is the only allowed edit for settlement-derived entries.
+unbudgeted while changing its category. This is the only allowed edit for historical
+settlement-derived entries. For group shares, `budget_id` must be null; the member's category
+choice persists if the payer later edits the group expense.
 
 ## Errors
 
@@ -77,3 +86,5 @@ unbudgeted while changing its category. This is the only allowed edit for settle
 | 404 | `budget_not_found` | The selected budget does not belong to this user |
 | 422 | `category_not_in_budget` | The selected budget does not contain the category |
 | 422 | `settlement_expense_immutable` | An attempt changes or deletes settlement-derived financial facts |
+| 422 | `group_share_immutable` | An attempt changes or deletes a group share outside its category |
+| 422 | `group_share_auto_budgeted` | An attempt assigns one budget ID to a group share |

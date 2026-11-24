@@ -23,6 +23,7 @@ struct ExpenseRecord {
     std::int64_t paid_by_user_id;
     std::string created_at;
     std::vector<ExpenseSplitRecord> splits;
+    std::string category;
 };
 
 class ExpenseRepository {

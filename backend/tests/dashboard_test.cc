@@ -1,4 +1,5 @@
 #include "moneymate/BalanceService.h"
+#include "moneymate/BudgetPeriod.h"
 #include "moneymate/DashboardService.h"
 #include "moneymate/Database.h"
 #include "moneymate/Errors.h"
@@ -32,10 +33,12 @@ namespace
             id, name, "user" + std::to_string(id) + "@example.com", "person_" + std::to_string(id));
     }
 
-    std::int64_t insertBudget(std::int64_t user_id, const std::string &name)
+    std::int64_t insertBudget(std::int64_t user_id, const std::string &name,
+                              const std::string &frequency = "monthly")
     {
         const auto rows = moneymate::Database::instance().client()->execSqlSync(
-            "INSERT INTO budgets(user_id, name) VALUES (?, ?) RETURNING id", user_id, name);
+            "INSERT INTO budgets(user_id, name, frequency) VALUES (?, ?, ?) RETURNING id",
+            user_id, name, frequency);
         return rows[0]["id"].as<std::int64_t>();
     }
 
@@ -179,10 +182,10 @@ int main(int argc, char **argv)
         summary = moneymate::DashboardService().summary(1, current);
         require(summary["personal_spent_cents"].asInt64() == 7500, "income should not count as spending");
         require(summary["total_income_cents"].asInt64() == 120000, "income total is wrong");
-        require(summary["group_share_cents"].asInt64() == 0, "unsettled group shares should not count");
-        require(summary["total_spent_cents"].asInt64() == 7500, "total spending is wrong");
+        require(summary["group_share_cents"].asInt64() == 7000, "group shares should count at creation");
+        require(summary["total_spent_cents"].asInt64() == 14500, "total spending is wrong");
         require(summary["budget_cents"].asInt64() == 75000, "budget total is wrong");
-        require(summary["remaining_budget_cents"].asInt64() == 67500, "remaining budget is wrong");
+        require(summary["remaining_budget_cents"].asInt64() == 60500, "remaining budget is wrong");
 
         require(summary["groups"].size() == 2, "expected exactly user 1's two groups");
         require(summary["groups"][0]["group_id"].asInt64() == trip.id &&
@@ -199,20 +202,37 @@ int main(int argc, char **argv)
         moneymate::SettlementService().create(1, trip.id, moneymate::validateSettlementCreate(settle));
         summary = moneymate::DashboardService().summary(1, current);
         require(summary["groups"][0]["net_cents"].asInt64() == 0, "settlement did not clear the trip balance");
-        require(summary["group_share_cents"].asInt64() == 3000, "settlement was not counted as group spending");
-        require(summary["total_spent_cents"].asInt64() == 10500, "settlement spending is wrong");
+        require(summary["group_share_cents"].asInt64() == 7000, "settlement changed group spending");
+        require(summary["total_spent_cents"].asInt64() == 14500, "settlement changed spending");
         requireGroupsMatchBalances(1, summary);
 
         insertPersonalExpense(1, school, "textbooks", 70000, this_month_day);
         summary = moneymate::DashboardService().summary(1, current);
-        require(summary["total_spent_cents"].asInt64() == 80500, "total after big expense is wrong");
-        require(summary["remaining_budget_cents"].asInt64() == -5500, "over-budget amount is wrong");
+        require(summary["total_spent_cents"].asInt64() == 84500, "total after big expense is wrong");
+        require(summary["remaining_budget_cents"].asInt64() == -9500, "over-budget amount is wrong");
 
         summary = moneymate::DashboardService().summary(1, "2000-01");
         require(summary["personal_spent_cents"].asInt64() == 7777 && summary["group_share_cents"].asInt64() == 0 &&
                     summary["total_income_cents"].asInt64() == 5000,
                 "past month spending is wrong");
         require(summary["remaining_budget_cents"].asInt64() == 75000 - 7777, "past month remaining is wrong");
+
+        const auto weekly_before = summary["weekly_spent_cents"].asInt64();
+        const auto weekly = insertBudget(1, "Weekly", "weekly");
+        insertCategory(weekly, "other", 20000);
+        insertPersonalExpense(1, weekly, "other", 2000, moneymate::currentBudgetUtcDate());
+        summary = moneymate::DashboardService().summary(1, "2000-01");
+        const auto week = moneymate::currentWeek();
+        require(summary["week_start"].asString() == week.start &&
+                    summary["week_end"].asString() == week.end,
+                "dashboard week dates are wrong");
+        require(summary["weekly_spent_cents"].asInt64() == weekly_before + 2000 &&
+                    summary["weekly_budget_cents"].asInt64() == 20000 &&
+                    summary["weekly_remaining_budget_cents"].asInt64() == 18000 - weekly_before,
+                "weekly dashboard totals are wrong");
+        require(summary["budget_cents"].asInt64() == 75000 &&
+                    summary["remaining_budget_cents"].asInt64() == 75000 - 7777,
+                "weekly budget changed historical monthly totals");
 
         summary = moneymate::DashboardService().summary(3, current);
         require(summary["groups"].size() == 1 && summary["groups"][0]["net_cents"].asInt64() == -3000,

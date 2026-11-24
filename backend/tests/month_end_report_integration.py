@@ -70,9 +70,10 @@ def run(server):
             }, ana_token))
 
             summary = report(base, ana_token, month)
-            assert (summary["income_cents"], summary["spent_cents"], summary["net_cents"]) == (50000, 5700, 44300), summary
+            assert (summary["income_cents"], summary["spent_cents"], summary["net_cents"]) == (50000, 7200, 42800), summary
             assert summary["spending_by_category"] == [{"category": "groceries", "amount_cents": 3000},
-                                                       {"category": "dining", "amount_cents": 2700}], summary
+                                                       {"category": "other", "amount_cents": 3000},
+                                                       {"category": "dining", "amount_cents": 1200}], summary
 
             status, dashboard = request(base, "GET", f"/api/v1/dashboard?month={month}", token=ana_token)
             assert status == 200 and dashboard["total_spent_cents"] == summary["spent_cents"], dashboard
@@ -90,7 +91,7 @@ def run(server):
             }], summary["groups"]
 
             ben_summary = report(base, ben_token, month)
-            assert ben_summary["spent_cents"] == 0 and ben_summary["budgets"] == [], ben_summary
+            assert ben_summary["spent_cents"] == 3000 and ben_summary["budgets"] == [], ben_summary
             assert ben_summary["groups"][0]["settlements_received_cents"] == 1500, ben_summary
 
             past = report(base, ana_token, "2000-01")

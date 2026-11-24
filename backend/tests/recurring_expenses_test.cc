@@ -1,5 +1,6 @@
 #include "moneymate/Database.h"
 #include "moneymate/Errors.h"
+#include "moneymate/PersonalExpenseService.h"
 #include "moneymate/RecurringExpenseService.h"
 #include "moneymate/Validation.h"
 
@@ -174,7 +175,7 @@ int main(int argc, char **argv)
         weekly.start_date = "2026-11-02";
         const auto edited = service.update(1, rent["id"].asInt64(), weekly);
         require(edited["id"].asInt64() == rent["id"].asInt64() && edited["title"].asString() == "Rent (weekly)" &&
-                    edited["frequency"].asString() == "weekly" && edited["next_due_date"].asString() == "2026-11-23",
+                    edited["frequency"].asString() == "weekly" && edited["next_due_date"].asString() == "2026-11-30",
                 "edit did not change the recurring expense");
         require(edited["created_at"].asString() == rent["created_at"].asString(), "edit changed created_at");
         expectError([&] { service.update(2, rent["id"].asInt64(), weekly); },
@@ -191,6 +192,78 @@ int main(int argc, char **argv)
                     drogon::k404NotFound, "recurring_expense_not_found");
         require(service.list(1)["items"].size() == 2, "deleted recurring expense is still listed");
         require(service.list(2)["items"].size() == 1, "delete touched another user's recurring expenses");
+
+        // Creation posts a due occurrence; repeated runs and a restart-style catch-up do not
+        // duplicate it. A deleted occurrence stays deleted while later dates still post.
+        const auto automatic = service.create(1, bill("Auto weekly", "weekly", "2026-11-23"));
+        const auto automatic_id = automatic["id"].asInt64();
+        require(automatic["next_due_date"].asString() == "2026-11-30",
+                "today's posted occurrence still appears as next due");
+        const auto occurrence = database.client()->execSqlSync(
+            "SELECT id, date FROM user_expenses WHERE source_recurring_expense_id = ?",
+            automatic_id);
+        require(occurrence.size() == 1 && occurrence[0]["date"].as<std::string>() == "2026-11-23",
+                "weekly expense was not posted on its due date");
+        const auto occurrence_id = occurrence[0]["id"].as<std::int64_t>();
+        service.postDueThrough();
+        require(database.client()->execSqlSync(
+                    "SELECT id FROM user_expenses WHERE source_recurring_expense_id = ?",
+                    automatic_id).size() == 1,
+                "repeated posting duplicated an occurrence");
+        moneymate::PersonalExpenseService().remove(1, occurrence_id);
+        service.postDueThrough();
+        require(database.client()->execSqlSync(
+                    "SELECT id FROM user_expenses WHERE source_recurring_expense_id = ?",
+                    automatic_id).empty(),
+                "a deleted occurrence was recreated");
+        moneymate::RecurringExpenseService("2026-12-07").postDueThrough();
+        const auto caught_up = database.client()->execSqlSync(
+            "SELECT id, date FROM user_expenses WHERE source_recurring_expense_id = ? ORDER BY date",
+            automatic_id);
+        require(caught_up.size() == 2 && caught_up[0]["date"].as<std::string>() == "2026-11-30" &&
+                    caught_up[1]["date"].as<std::string>() == "2026-12-07",
+                "downtime catch-up missed or duplicated weekly occurrences");
+        const auto edited_occurrence = moneymate::PersonalExpenseService().update(
+            1, caught_up[0]["id"].as<std::int64_t>(),
+            {"Corrected", "dining", 1200, "2026-11-29"});
+        require(edited_occurrence["source_type"].asString() == "recurring" &&
+                    edited_occurrence["date"].asString() == "2026-11-29",
+                "posted occurrence could not be edited normally");
+        const auto changed_schedule = moneymate::RecurringExpenseService("2026-12-07").update(
+            1, automatic_id, bill("New amount", "weekly", "2026-11-23"));
+        require(changed_schedule["next_due_date"].asString() == "2026-12-14" &&
+                    database.client()->execSqlSync(
+                        "SELECT amount_cents FROM user_expenses WHERE source_recurring_expense_id = ? "
+                        "ORDER BY recurring_due_date LIMIT 1", automatic_id)[0]["amount_cents"].as<std::int64_t>() == 1200,
+                "schedule edit changed a posted occurrence");
+        service.remove(1, automatic_id);
+        require(database.client()->execSqlSync(
+                    "SELECT id FROM user_expenses WHERE source_recurring_expense_id = ?",
+                    automatic_id).size() == 2,
+                "deleting a schedule removed posted history");
+        bool found_history = false;
+        const auto history = moneymate::PersonalExpenseService().list(1, 1, 50);
+        for (const auto &entry : history["items"])
+            if (entry["id"].asInt64() == edited_occurrence["id"].asInt64() &&
+                entry["source_type"].asString() == "recurring")
+                found_history = true;
+        require(found_history, "deleting a schedule lost the posted entry's recurring provenance");
+
+        const auto biweekly = service.create(1, bill("Every two weeks", "biweekly", "2026-11-23"));
+        require(biweekly["next_due_date"].asString() == "2026-12-07",
+                "biweekly due date did not advance after posting");
+        const auto month_end = moneymate::RecurringExpenseService("2027-02-28").create(
+            1, bill("Month end", "monthly", "2027-01-31"));
+        require(database.client()->execSqlSync(
+                    "SELECT date FROM user_expenses WHERE source_recurring_expense_id = ?",
+                    month_end["id"].asInt64())[0]["date"].as<std::string>() == "2027-02-28",
+                "monthly occurrence did not clamp to February's last day");
+        const auto leap_year = moneymate::RecurringExpenseService("2028-02-29").create(
+            1, bill("Leap day", "yearly", "2024-02-29"));
+        require(database.client()->execSqlSync(
+                    "SELECT date FROM user_expenses WHERE source_recurring_expense_id = ?",
+                    leap_year["id"].asInt64())[0]["date"].as<std::string>() == "2028-02-29",
+                "yearly leap-day occurrence was not posted");
 
         // The database enforces its own rules too.
         bool rejected = false;

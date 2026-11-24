@@ -28,6 +28,7 @@ namespace moneymate
             value["amount_cents"] = Json::Int64(expense.amount_cents);
             value["paid_by_user_id"] = Json::Int64(expense.paid_by_user_id);
             value["created_at"] = expense.created_at;
+            value["category"] = expense.category;
             value["splits"] = Json::Value(Json::arrayValue);
             for (const auto &split : expense.splits)
             {

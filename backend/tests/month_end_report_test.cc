@@ -1,4 +1,5 @@
 #include "moneymate/BalanceService.h"
+#include "moneymate/BudgetRepository.h"
 #include "moneymate/Database.h"
 #include "moneymate/MonthEndReportService.h"
 #include "moneymate/ReportService.h"
@@ -135,6 +136,12 @@ int main(int argc, char **argv)
                     quiet["spending_by_category"].empty() && quiet["groups"][1]["expense_count"].asInt64() == 0 &&
                     quiet["groups"][1]["net_cents"].asInt64() == 500,
                 "a month with no activity is wrong");
+
+        moneymate::BudgetRepository().create(1, {"Weekly", {{"other", 1000}}, "weekly"});
+        const auto after_weekly = moneymate::MonthEndReportService().build(1, "2026-11");
+        require(after_weekly["budgets"].size() == 1 &&
+                    after_weekly["budgets"][0]["budget_id"].asInt64() == 1,
+                "weekly budgets should be excluded from month-end comparisons");
 
         const auto stranger = moneymate::MonthEndReportService().build(3, "2026-11");
         require(stranger["budgets"].empty() && stranger["groups"].size() == 1, "user 3 should only see their own");

@@ -50,7 +50,7 @@ namespace moneymate
         Json::Value budgetPerformance(std::int64_t user_id, const std::string &month)
         {
             const auto budgets = Database::instance().client()->execSqlSync(
-                "SELECT id FROM budgets WHERE user_id = ? ORDER BY id", user_id);
+                "SELECT id FROM budgets WHERE user_id = ? AND frequency = 'monthly' ORDER BY id", user_id);
             const int year = std::stoi(month.substr(0, 4));
             const int month_number = std::stoi(month.substr(5, 2));
             Json::Value items(Json::arrayValue);
