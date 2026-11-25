@@ -211,6 +211,33 @@ struct APIClient {
         return ReceiptFile(filename: "receipt-\(expenseId).\(fileExtension)", contentType: contentType, data: data)
     }
 
+    // MARK: - Savings goals
+
+    func savingsGoals(token: String) async throws -> [APISavingsGoal] {
+        let page: APIPage<APISavingsGoal> = try await send("GET", "/api/v1/savings-goals", token: token)
+        return page.items
+    }
+
+    func goalContributions(token: String, goalId: Int64) async throws -> [APIGoalContribution] {
+        let page: APIPage<APIGoalContribution> = try await send(
+            "GET", "/api/v1/savings-goals/\(goalId)/contributions", token: token)
+        return page.items
+    }
+
+    func addGoalContribution(token: String,
+                             goalId: Int64,
+                             contribution: GoalContributionRequest) async throws -> APIGoalContributionResult {
+        try await send("POST", "/api/v1/savings-goals/\(goalId)/contributions",
+                       body: contribution, token: token)
+    }
+
+    func deleteGoalContribution(token: String, goalId: Int64, contributionId: Int64) async throws {
+        let request = try makeRequest(
+            "DELETE", "/api/v1/savings-goals/\(goalId)/contributions/\(contributionId)", token: token)
+        let (data, status) = try await perform(request)
+        try Self.requireSuccess(status: status, data: data)
+    }
+
     // MARK: - Transport
 
     private func send<Response: Decodable>(_ method: String,

@@ -215,6 +215,27 @@ final class SessionStore {
         }
     }
 
+    func savingsGoals() async throws -> [APISavingsGoal] {
+        try await authorized { api, token in try await api.savingsGoals(token: token) }
+    }
+
+    func goalContributions(goalId: Int64) async throws -> [APIGoalContribution] {
+        try await authorized { api, token in try await api.goalContributions(token: token, goalId: goalId) }
+    }
+
+    @discardableResult
+    func addGoalContribution(goalId: Int64, _ contribution: GoalContributionRequest) async throws -> APIGoalContributionResult {
+        try await authorized { api, token in
+            try await api.addGoalContribution(token: token, goalId: goalId, contribution: contribution)
+        }
+    }
+
+    func deleteGoalContribution(goalId: Int64, contributionId: Int64) async throws {
+        _ = try await authorized { api, token in
+            try await api.deleteGoalContribution(token: token, goalId: goalId, contributionId: contributionId)
+        }
+    }
+
     /// Runs a call with the current token. A 401 means the session is over, so sign out.
     private func authorized<Response>(_ call: (APIClient, String) async throws -> Response) async throws -> Response {
         guard let token else { throw APIError.notSignedIn }

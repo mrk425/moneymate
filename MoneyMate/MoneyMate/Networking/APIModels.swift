@@ -488,6 +488,81 @@ struct ReceiptFile: Equatable {
     let data: Data
 }
 
+// MARK: - Savings goals
+// Mirrors backend/docs/savings-goals-api.md and goal-contributions-api.md (stories #12, #13).
+
+/// A savings goal with its progress, recalculated by the server on every response.
+struct APISavingsGoal: Decodable, Equatable, Identifiable {
+    let id: Int64
+    let name: String
+    let targetAmountCents: Int64
+    /// "YYYY-MM-DD".
+    let targetDate: String
+    let createdAt: String
+    let savedCents: Int64
+    let remainingCents: Int64
+    /// Whole percent, rounded down. Can exceed 100 when someone oversaves.
+    let percentComplete: Int
+    let isComplete: Bool
+    let contributionCount: Int
+    let daysLeft: Int
+    /// What to put aside weekly to finish on time; 0 once complete.
+    let weeklyNeededCents: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case targetAmountCents = "target_amount_cents"
+        case targetDate = "target_date"
+        case createdAt = "created_at"
+        case savedCents = "saved_cents"
+        case remainingCents = "remaining_cents"
+        case percentComplete = "percent_complete"
+        case isComplete = "is_complete"
+        case contributionCount = "contribution_count"
+        case daysLeft = "days_left"
+        case weeklyNeededCents = "weekly_needed_cents"
+    }
+}
+
+/// Money put toward a goal. Contributions are savings, not spending: they never affect
+/// budgets, the dashboard or reports.
+struct APIGoalContribution: Decodable, Equatable, Identifiable {
+    let id: Int64
+    let goalId: Int64
+    let amountCents: Int64
+    /// "YYYY-MM-DD".
+    let date: String
+    let note: String?
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, date, note
+        case goalId = "goal_id"
+        case amountCents = "amount_cents"
+        case createdAt = "created_at"
+    }
+}
+
+/// POST returns the contribution and the goal's new progress together, so one call
+/// updates both.
+struct APIGoalContributionResult: Decodable, Equatable {
+    let contribution: APIGoalContribution
+    let goal: APISavingsGoal
+}
+
+/// Body for adding a contribution. The date must be today or earlier.
+struct GoalContributionRequest: Encodable, Equatable {
+    let amountCents: Int64
+    let date: String
+    /// Omitted entirely when there is no note; the server rejects unknown fields.
+    var note: String?
+
+    enum CodingKeys: String, CodingKey {
+        case date, note
+        case amountCents = "amount_cents"
+    }
+}
+
 /// GET /api/v1/dashboard. Mirrors DashboardService.cc; see backend/docs/dashboard-api.md.
 struct APIDashboard: Decodable, Equatable {
     struct Group: Decodable, Equatable {
