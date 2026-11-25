@@ -130,7 +130,11 @@ struct DashboardView: View {
             if derived.spending.isEmpty {
                 CardMessage(text: "No spending recorded for \(summary.monthTitle).")
             } else {
-                SpendingDonut(spending: derived.spending, total: summary.personalSpent)
+                // The slices are worked out from every expense entry of the month, which
+                // includes the user's shares of group expenses, so the figure in the
+                // middle is the month's whole spending and not just their own entries.
+                SpendingDonut(spending: derived.spending, total: summary.spent,
+                              includesGroupShare: summary.hasGroupSpending)
             }
         }
     }
@@ -526,8 +530,11 @@ private struct DashboardErrorBanner: View {
 
 private struct SpendingDonut: View {
     let spending: [CategorySpending]
-    /// The total the shares add up to, i.e. the user's own spending this month.
+    /// The total the shares add up to: everything the user spent this month.
     let total: Decimal
+    /// True when part of that total is their share of group expenses, so the label
+    /// below the figure can say so.
+    var includesGroupShare = false
 
     var body: some View {
         HStack(spacing: 24) {
@@ -549,8 +556,9 @@ private struct SpendingDonut: View {
                         .foregroundStyle(Theme.navy)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    Text("Your Spending")
+                    Text(includesGroupShare ? "Spending\nincl. group" : "Your Spending")
                         .font(.system(size: 11))
+                        .multilineTextAlignment(.center)
                         .foregroundStyle(Theme.secondaryText)
                 }
                 .frame(width: 88)

@@ -62,6 +62,8 @@ struct TransactionItem: Identifiable {
     let amount: Decimal
     /// The backend personal expense this row shows, so tapping it can open the editor.
     var expenseId: Int64? = nil
+    /// Where the entry came from, so the row can say why it is in the list.
+    var source: EntrySource = .personal
 }
 
 /// A group of transactions shown under one month header.
@@ -78,6 +80,13 @@ struct TransactionsSummary {
     let netBalance: Decimal
     /// Change vs last month as a fraction (0.12 = 12%).
     let netChange: Double
+    /// How much of `totalExpenses` is the user's share of group expenses rather than
+    /// their own entries.
+    var groupShareExpenses: Decimal = 0
+
+    /// The user's own entries, i.e. spending with the group shares taken out.
+    var ownExpenses: Decimal { totalExpenses - groupShareExpenses }
+    var hasGroupShare: Bool { groupShareExpenses > 0 }
 }
 
 // MARK: - Budgets

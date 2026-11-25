@@ -153,13 +153,26 @@ struct APIPersonalExpense: Decodable, Identifiable, Equatable {
     let createdAt: String
     /// "expense" or "income".
     var type: String = EntryType.expense.rawValue
+    /// Where the entry came from: "personal", "recurring", "group_share" or
+    /// "group_settlement". Optional so a server that doesn't send it still decodes.
+    var sourceType: String? = nil
 
     var isIncome: Bool { type == EntryType.income.rawValue }
+
+    /// The entry's origin. Anything unrecognised counts as a personal entry, so a
+    /// newer backend can add a source without breaking the screen.
+    var source: EntrySource { EntrySource(rawValue: sourceType ?? "") ?? .personal }
+
+    /// False for the entries the server owns: a share of a group expense, or a
+    /// historical settlement entry. Editing either is refused with
+    /// `group_share_immutable` / `settlement_expense_immutable`.
+    var isEditable: Bool { source.isEditable }
 
     enum CodingKeys: String, CodingKey {
         case id, title, category, date, type
         case amountCents = "amount_cents"
         case createdAt = "created_at"
+        case sourceType = "source_type"
     }
 }
 

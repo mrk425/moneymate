@@ -5,6 +5,11 @@
 //  Transactions screen: filter bar, summary stats, and the user's personal income and
 //  expenses grouped by month, loaded from /api/v1/personal-expenses. Tap Add or a row to change them.
 //
+//  The list includes the user's share of group expenses, which the backend adds to their
+//  personal spending and budgets (story #18). Those rows are tagged and are not editable
+//  here, so this screen's totals match the dashboard's without pretending the user entered
+//  them.
+//
 
 import SwiftUI
 
@@ -35,6 +40,8 @@ struct TransactionsView: View {
     @State private var sheet: Sheet?
     @State private var filter: TransactionFilter = .all
     @State private var searchText = ""
+    /// Why a tapped row can't be edited; nil when no note is showing.
+    @State private var lockedNote: String?
 
     private var sections: [TransactionSection] {
         PersonalExpenseLedger.sections(PersonalExpenseLedger.visible(expenses, filter: filter, search: searchText))
@@ -69,8 +76,11 @@ struct TransactionsView: View {
 
                 ForEach(sections) { section in
                     MonthSectionCard(section: section) { item in
-                        if let expense = expenses.first(where: { $0.id == item.expenseId }) {
+                        guard let expense = expenses.first(where: { $0.id == item.expenseId }) else { return }
+                        if expense.isEditable {
                             sheet = .edit(expense)
+                        } else {
+                            lockedNote = expense.source.lockedReason
                         }
                     }
                 }
@@ -87,6 +97,13 @@ struct TransactionsView: View {
             case .edit(let expense):
                 PersonalExpenseSheet(existing: expense) { await load() }
             }
+        }
+        .alert("Added by a group",
+               isPresented: Binding(get: { lockedNote != nil },
+                                    set: { if !$0 { lockedNote = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(lockedNote ?? "")
         }
     }
 
@@ -190,9 +207,22 @@ private struct SummaryCard: View {
     let summary: TransactionsSummary
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 24) { stats }
-            VStack(alignment: .leading, spacing: 16) { stats }
+        VStack(alignment: .leading, spacing: 14) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 24) { stats }
+                VStack(alignment: .leading, spacing: 16) { stats }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Spells out the gap between "what I entered" and "what I spent", so the
+            // total here reads the same way as the dashboard's.
+            if summary.hasGroupShare {
+                Label("Total Expenses includes \(summary.groupShareExpenses.currency()) of group "
+                      + "expense shares. Your own entries come to \(summary.ownExpenses.currency()).",
+                      systemImage: "person.2.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.secondaryText)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
@@ -308,6 +338,13 @@ private struct TransactionRow: View {
 
     private var isIncome: Bool { transaction.amount > 0 }
 
+    private var tagColor: Color {
+        switch transaction.source {
+        case .personal, .recurring: Theme.purple
+        case .groupShare, .groupSettlement: Theme.orange
+        }
+    }
+
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 16) {
@@ -327,9 +364,14 @@ private struct TransactionRow: View {
                     Text(transaction.merchant)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.navy)
-                    Text(transaction.category.title)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.secondaryText)
+                    HStack(spacing: 6) {
+                        Text(transaction.category.title)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.secondaryText)
+                        if let tag = transaction.source.tag {
+                            SourceTag(text: tag, color: tagColor)
+                        }
+                    }
                 }
 
                 Spacer(minLength: 8)
@@ -339,7 +381,9 @@ private struct TransactionRow: View {
                     .foregroundStyle(isIncome ? Theme.green : Theme.red)
                     .fixedSize()
 
-                Image(systemName: "chevron.right")
+                // A locked row opens a note rather than the editor, so it gets the
+                // info glyph instead of the usual chevron.
+                Image(systemName: transaction.source.isEditable ? "chevron.right" : "info.circle")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.secondaryText.opacity(0.6))
             }
@@ -347,6 +391,22 @@ private struct TransactionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Small pill marking where a row came from, e.g. "Group share".
+private struct SourceTag: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.14), in: Capsule())
+            .fixedSize()
     }
 }
 

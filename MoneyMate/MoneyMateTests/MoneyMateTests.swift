@@ -322,9 +322,11 @@ struct PersonalExpenseTests {
     }()
 
     private func expense(_ id: Int64, _ title: String, _ category: String, _ cents: Int64,
-                         _ date: String, type: EntryType = .expense) -> APIPersonalExpense {
+                         _ date: String, type: EntryType = .expense,
+                         source: EntrySource? = nil) -> APIPersonalExpense {
         APIPersonalExpense(id: id, title: title, category: category, amountCents: cents,
-                           date: date, createdAt: "2026-11-05T12:00:00Z", type: type.rawValue)
+                           date: date, createdAt: "2026-11-05T12:00:00Z", type: type.rawValue,
+                           sourceType: source?.rawValue)
     }
 
     @Test func decodesTheDocumentedListPage() throws {
@@ -335,6 +337,72 @@ struct PersonalExpenseTests {
         let page = try APIClient.decode(APIPage<APIPersonalExpense>.self, status: 200, data: body)
         #expect(page.items == [expense(4, "Lunch", "dining", 1200, "2026-11-05")
             .withCreatedAt("2026-11-05T17:02:11Z")])
+    }
+
+    /// Story #18: the list the user sees includes the shares the backend created for
+    /// them, and an entry with no `source_type` is treated as their own.
+    @Test func readsWhereAnEntryCameFrom() throws {
+        let body = Data("""
+        {"items":[{"id":9,"type":"expense","title":"Groceries","category":"groceries",
+                   "amount_cents":2500,"date":"2026-11-05","source_type":"group_share",
+                   "created_at":"2026-11-05T17:02:11Z"},
+                  {"id":4,"type":"expense","title":"Lunch","category":"dining","amount_cents":1200,
+                   "date":"2026-11-05","created_at":"2026-11-05T17:02:11Z"}],"page":1,"page_size":100}
+        """.utf8)
+        let items = try APIClient.decode(APIPage<APIPersonalExpense>.self, status: 200, data: body).items
+        #expect(items[0].source == .groupShare)
+        #expect(items[0].isEditable == false)
+        #expect(items[0].source.tag == "Group share")
+        #expect(items[1].source == .personal)
+        #expect(items[1].isEditable)
+        #expect(items[1].source.tag == nil)
+    }
+
+    @Test func unknownSourcesCountAsTheUsersOwnEntry() {
+        let unknown = APIPersonalExpense(id: 1, title: "Lunch", category: "dining",
+                                         amountCents: 100, date: "2026-11-05",
+                                         createdAt: "2026-11-05T12:00:00Z",
+                                         sourceType: "something_new")
+        #expect(unknown.source == .personal)
+        #expect(unknown.isEditable)
+    }
+
+    /// Story #18: the screen's Total Expenses covers group shares too, and says how
+    /// much of it they are, so it lines up with the dashboard's total.
+    @Test func summarySeparatesGroupSharesFromOwnEntries() throws {
+        let now = try #require(CalendarDay.date(from: "2026-11-15", calendar: calendar))
+        let summary = PersonalExpenseLedger.summary([
+            expense(1, "Lunch", "dining", 1_200, "2026-11-05"),
+            expense(2, "Rent share", "housing", 50_000, "2026-11-01", source: .groupShare),
+            expense(3, "Trip payback", "travel", 2_000, "2026-11-02", source: .groupSettlement),
+            expense(4, "Pay", "income", 100_000, "2026-11-01", type: .income)
+        ], now: now, calendar: calendar)
+
+        #expect(summary.totalExpenses == 532)
+        #expect(summary.groupShareExpenses == 520)
+        #expect(summary.ownExpenses == 12)
+        #expect(summary.hasGroupShare)
+        #expect(summary.totalIncome == 1_000)
+        #expect(summary.netBalance == 468)
+    }
+
+    @Test func aLedgerOfOwnEntriesReportsNoGroupShare() throws {
+        let now = try #require(CalendarDay.date(from: "2026-11-15", calendar: calendar))
+        let summary = PersonalExpenseLedger.summary([
+            expense(1, "Lunch", "dining", 1_200, "2026-11-05"),
+            expense(2, "Phone", "utilities", 4_500, "2026-11-03", source: .recurring)
+        ], now: now, calendar: calendar)
+        #expect(summary.groupShareExpenses == 0)
+        #expect(summary.hasGroupShare == false)
+        #expect(summary.ownExpenses == summary.totalExpenses)
+    }
+
+    @Test func rowsCarryTheirSourceThrough() {
+        let rows = PersonalExpenseLedger.sections([
+            expense(1, "Rent share", "housing", 50_000, "2026-11-01", source: .groupShare),
+            expense(2, "Lunch", "dining", 1_200, "2026-11-05")
+        ], calendar: calendar)[0].transactions
+        #expect(rows.map(\.source) == [.personal, .groupShare])
     }
 
     @Test func requestSendsExactlyTheAcceptedFields() throws {
@@ -414,7 +482,7 @@ struct PersonalExpenseTests {
 private extension APIPersonalExpense {
     func withCreatedAt(_ value: String) -> APIPersonalExpense {
         APIPersonalExpense(id: id, title: title, category: category, amountCents: amountCents,
-                           date: date, createdAt: value, type: type)
+                           date: date, createdAt: value, type: type, sourceType: sourceType)
     }
 }
 
