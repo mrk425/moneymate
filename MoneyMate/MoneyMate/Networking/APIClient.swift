@@ -271,10 +271,6 @@ struct APIClient {
 
     // MARK: - Budgets and alerts
 
-    func budgets(token: String) async throws -> [APIBudget] {
-        try await allPages("/api/v1/budgets", token: token)
-    }
-
     /// Newest first. Story #9 reads this for the 80% and 100% budget alerts.
     func notifications(token: String) async throws -> [APINotification] {
         try await allPages("/api/v1/notifications", token: token)

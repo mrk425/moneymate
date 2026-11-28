@@ -269,10 +269,6 @@ final class SessionStore {
         }
     }
 
-    func budgets() async throws -> [APIBudget] {
-        try await authorized { api, token in try await api.budgets(token: token) }
-    }
-
     func notifications() async throws -> [APINotification] {
         try await authorized { api, token in try await api.notifications(token: token) }
     }

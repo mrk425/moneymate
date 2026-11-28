@@ -627,29 +627,8 @@ struct ReceiptFile: Equatable {
     let data: Data
 }
 
-// MARK: - Budgets and alerts
-// Mirrors BudgetService.cc and NotificationService.cc; see backend/docs/budgets-api.md
-// and backend/docs/notifications-api.md.
-
-/// One line of a budget: a spending category and the amount planned for it this month.
-struct APIBudgetCategory: Decodable, Equatable, Identifiable {
-    let category: String
-    let plannedAmountCents: Int64
-
-    var id: String { category }
-
-    enum CodingKeys: String, CodingKey {
-        case category
-        case plannedAmountCents = "planned_amount_cents"
-    }
-}
-
-/// GET /api/v1/budgets. A reusable monthly plan; every budget contains an `other` category.
-struct APIBudget: Decodable, Equatable, Identifiable {
-    let id: Int64
-    let name: String
-    let categories: [APIBudgetCategory]
-}
+// MARK: - Notifications
+// Mirrors NotificationService.cc; see backend/docs/notifications-api.md.
 
 /// GET /api/v1/notifications. Story #9 surfaces the budget threshold alerts that
 /// BudgetAlertService writes when spending crosses 80% or 100% of a category.
