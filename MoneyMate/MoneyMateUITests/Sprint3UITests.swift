@@ -171,6 +171,76 @@ extension BackendIntegrationUITests {
         XCTAssertEqual(shares, [owner.id: 3000, friends[0].id: 2334, friends[1].id: 2333, friends[2].id: 2333])
     }
 
+    /// Selecting another payer preserves the creator's identity and custom split, and gives
+    /// editing access to the saved payer rather than the person who entered the expense.
+    @MainActor
+    func testRecordExpensePaidByAnotherMember() async throws {
+        let suffix = UUID().uuidString.prefix(8).lowercased()
+        let password = "correct horse battery"
+        let ownerEmail = "recorder\(suffix)@example.com"
+        let friendEmail = "paidfriend\(suffix)@example.com"
+        let friendName = "Friend \(suffix)"
+        let groupName = "Payer \(suffix)"
+        let owner = try await apiRegister(name: "Recorder \(suffix)", email: ownerEmail, password: password)
+        let friend = try await apiRegister(name: friendName, email: friendEmail, password: password)
+        let group = try await api("POST", "/groups", ["name": groupName], token: owner.token)
+        let groupId = try XCTUnwrap(group["id"] as? Int)
+        _ = try await api("POST", "/groups/\(groupId)/members", ["email": friendEmail], token: owner.token)
+
+        let app = launchSignedIn(email: ownerEmail, password: password)
+        openGroups(app)
+        openGroup(app, named: groupName, memberCount: 2)
+        tapButton("Add Expense", in: app)
+        let payer = app.buttons["expense.payer"]
+        XCTAssertTrue(payer.waitForExistence(timeout: 5))
+        XCTAssertTrue(payer.label.contains("You"))
+        type("Friend paid lunch", into: app.textFields["Title"])
+        type("30", into: app.textFields["Amount"])
+        app.buttons["Custom"].tap()
+        let mine = app.textFields["split.amount.\(owner.id)"]
+        let theirs = app.textFields["split.amount.\(friend.id)"]
+        type("10", into: mine)
+        XCTAssertEqual(theirs.placeholderValue, "20.00")
+
+        scrollUntilHittable(payer, in: app)
+        payer.tap()
+        let choice = app.buttons["expense.payer.\(friend.id)"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+        XCTAssertTrue(payer.label.contains(friendName))
+        XCTAssertEqual(mine.label, "You")
+        XCTAssertEqual(mine.value as? String, "10")
+        XCTAssertEqual(theirs.placeholderValue, "20.00")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(element(containing: "Friend paid lunch", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(element(containing: "\(friendName) paid", in: app).exists)
+
+        let listed = try await api("GET", "/groups/\(groupId)/expenses", nil, token: owner.token)
+        let saved = try XCTUnwrap((listed["items"] as? [[String: Any]])?.first)
+        XCTAssertEqual(saved["paid_by_user_id"] as? Int, friend.id)
+        let splits = try XCTUnwrap(saved["splits"] as? [[String: Any]])
+        XCTAssertEqual(splits.compactMap { $0["share_amount_cents"] as? Int }.sorted(), [1000, 2000])
+        element(containing: "Friend paid lunch", in: app).tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Edit"].exists)
+        app.buttons["Done"].tap()
+        tapButton("Add Expense", in: app)
+        XCTAssertTrue(payer.waitForExistence(timeout: 5))
+        XCTAssertTrue(payer.label.contains("You"), "Each new expense defaults to the signed-in user")
+        app.buttons["Cancel"].tap()
+
+        // The selected payer sees Edit, with the payer displayed read-only in that form.
+        let payerApp = launchSignedIn(email: friendEmail, password: password)
+        openGroups(payerApp)
+        openGroup(payerApp, named: groupName, memberCount: 2)
+        element(containing: "Friend paid lunch", in: payerApp).tap()
+        tapButton("Edit", in: payerApp)
+        XCTAssertTrue(payerApp.navigationBars["Edit Expense"].waitForExistence(timeout: 5))
+        XCTAssertFalse(payerApp.buttons["expense.payer"].exists)
+        XCTAssertTrue(payerApp.descendants(matching: .any)["expense.payer.readonly"].exists)
+        payerApp.buttons["Cancel"].tap()
+    }
+
     /// Story #9: a budget crossing 80% shows on the Dashboard bell; opening it and tapping the
     /// alert marks it read.
     @MainActor

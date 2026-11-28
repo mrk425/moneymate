@@ -162,9 +162,6 @@ def run(server):
             expect_error(request(base, "POST", route,
                                  expense("Dinner", 100, payer_id, [(outsider_id, 100)]), payer_token),
                          422, "participant_not_group_member")
-            expect_error(request(base, "POST", route,
-                                 expense("Dinner", 100, alpha_id, [(alpha_id, 100)]), payer_token),
-                         422, "payer_mismatch")
 
             uneven_body = expense(
                 " Dinner ", 100, payer_id,
@@ -254,6 +251,63 @@ def run(server):
             net = {item["user_id"]: item["net_cents"] for item in balances["items"]}
             # Payer paid 160 + 200 and owes 40; alpha and beta each owe 60 + 100.
             assert net == {payer_id: 320, alpha_id: -160, beta_id: -160}, net
+
+            # Isolate delegated payments so the original pagination and balance checks stay exact.
+            delegated_group = create_group(base, payer_token, "Recorded by Alpha")
+            delegated_id = delegated_group["id"]
+            for username in ("alpha", "beta", "outsider"):
+                add_member(base, payer_token, delegated_id, username)
+            status, left = request(base, "DELETE", f"/api/v1/groups/{delegated_id}/members/me",
+                                   token=outsider_token)
+            assert status == 200, (status, left)
+            delegated_route = f"/api/v1/groups/{delegated_id}/expenses"
+            delegated_body = expense("Beta paid dinner", 101, beta_id,
+                                     [(payer_id, 34), (alpha_id, 34), (beta_id, 33)])
+            status, recorded = request(base, "POST", delegated_route, delegated_body, alpha["token"])
+            assert status == 201 and recorded["paid_by_user_id"] == beta_id, (status, recorded)
+            status, covered = request(base, "POST", delegated_route,
+                                      expense("Beta covered tickets", 60, beta_id, [(payer_id, 60)]),
+                                      alpha["token"])
+            assert status == 201, (status, covered)
+            status, listed = request(base, "GET", delegated_route, token=beta["token"])
+            assert status == 200 and listed["items"] == [covered, recorded], (status, listed)
+            status, balances = request(base, "GET", f"/api/v1/groups/{delegated_id}/balances",
+                                       token=alpha["token"])
+            assert status == 200, (status, balances)
+            assert {b["user_id"]: b["net_cents"] for b in balances["items"]} == {
+                payer_id: -94, alpha_id: -34, beta_id: 128,
+            }, balances
+            status, plan = request(base, "GET",
+                                   f"/api/v1/groups/{delegated_id}/balances/suggested-settlements",
+                                   token=alpha["token"])
+            assert status == 200, (status, plan)
+            assert [(p["from_user_id"], p["to_user_id"], p["amount_cents"])
+                    for p in plan["items"]] == [(payer_id, beta_id, 94), (alpha_id, beta_id, 34)], plan
+            for account, share in ((payer, 34), (alpha, 34), (beta, 33)):
+                status, personal = request(base, "GET", "/api/v1/personal-expenses", token=account["token"])
+                assert status == 200, (status, personal)
+                own_share = [p for p in personal["items"] if p["title"] == "Beta paid dinner"]
+                assert len(own_share) == 1 and own_share[0]["amount_cents"] == share, own_share
+                assert own_share[0]["source_type"] == "group_share", own_share
+            edit_delegated = f"{delegated_route}/{recorded['id']}"
+            for token in (payer_token, alpha["token"]):
+                expect_error(request(base, "PUT", edit_delegated, delegated_body, token),
+                             403, "not_expense_payer")
+            expect_error(request(base, "PUT", edit_delegated,
+                                 {**delegated_body, "paid_by_user_id": alpha_id}, beta["token"]),
+                         422, "payer_mismatch")
+            corrected_body = {**delegated_body, "title": "Corrected by Beta"}
+            status, corrected = request(base, "PUT", edit_delegated, corrected_body, beta["token"])
+            assert status == 200 and corrected["title"] == "Corrected by Beta", (status, corrected)
+            assert corrected["paid_by_user_id"] == beta_id, corrected
+            expect_error(request(base, "POST", delegated_route, delegated_body, outsider_token),
+                         403, "not_group_member")
+            expect_error(request(base, "POST", delegated_route,
+                                 {**delegated_body, "paid_by_user_id": outsider_id}, alpha["token"]),
+                         422, "payer_not_group_member")
+            expect_error(request(base, "POST", delegated_route,
+                                 expense("Invalid participant", 100, beta_id, [(outsider_id, 100)]),
+                                 alpha["token"]), 422, "participant_not_group_member")
         finally:
             process.terminate()
             process.wait(timeout=5)
