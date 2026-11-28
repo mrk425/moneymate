@@ -157,16 +157,22 @@ struct APIPersonalExpense: Decodable, Identifiable, Equatable {
     let createdAt: String
     /// "expense" or "income".
     var type: String = EntryType.expense.rawValue
-    /// "personal", "recurring", "group_share" or "group_settlement". Missing on older servers.
+    /// Where the entry came from: "personal", "recurring", "group_share" or
+    /// "group_settlement". Optional so a server that doesn't send it still decodes.
     var sourceType: String? = nil
     /// The budget this entry is explicitly counted in, if any.
     var budgetId: Int64? = nil
 
     var isIncome: Bool { type == EntryType.income.rawValue }
 
-    /// Group shares and settlement entries come from the group screens; the backend refuses
-    /// to change their amount, date or title (422 group_share_immutable / settlement_expense_immutable).
-    var isEditable: Bool { sourceType != "group_share" && sourceType != "group_settlement" }
+    /// The entry's origin. Anything unrecognised counts as a personal entry, so a
+    /// newer backend can add a source without breaking the screen.
+    var source: EntrySource { EntrySource(rawValue: sourceType ?? "") ?? .personal }
+
+    /// False for the entries the server owns: a share of a group expense, or a
+    /// historical settlement entry. Editing either is refused with
+    /// `group_share_immutable` / `settlement_expense_immutable`.
+    var isEditable: Bool { source.isEditable }
 
     enum CodingKeys: String, CodingKey {
         case id, title, category, date, type
@@ -740,33 +746,6 @@ struct ReceiptFile: Equatable {
     let filename: String
     let contentType: String
     let data: Data
-}
-
-// MARK: - Notifications
-// Mirrors NotificationService.cc; see backend/docs/notifications-api.md.
-
-/// GET /api/v1/notifications. Story #9 surfaces the budget threshold alerts that
-/// BudgetAlertService writes when spending crosses 80% or 100% of a category.
-struct APINotification: Decodable, Equatable, Identifiable {
-    /// Types BudgetAlertService emits. Other types are kept so the feed stays complete.
-    static let budgetWarningType = "budget_80_percent"
-    static let budgetReachedType = "budget_100_percent"
-
-    let id: Int64
-    let type: String
-    let message: String
-    let isRead: Bool
-    let createdAt: String
-
-    var isBudgetAlert: Bool {
-        type == Self.budgetWarningType || type == Self.budgetReachedType
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, type, message
-        case isRead = "is_read"
-        case createdAt = "created_at"
-    }
 }
 
 /// GET /api/v1/dashboard. Mirrors DashboardService.cc; see backend/docs/dashboard-api.md.
