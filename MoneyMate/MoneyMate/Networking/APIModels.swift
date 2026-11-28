@@ -742,6 +742,33 @@ struct ReceiptFile: Equatable {
     let data: Data
 }
 
+// MARK: - Notifications
+// Mirrors NotificationService.cc; see backend/docs/notifications-api.md.
+
+/// GET /api/v1/notifications. Story #9 surfaces the budget threshold alerts that
+/// BudgetAlertService writes when spending crosses 80% or 100% of a category.
+struct APINotification: Decodable, Equatable, Identifiable {
+    /// Types BudgetAlertService emits. Other types are kept so the feed stays complete.
+    static let budgetWarningType = "budget_80_percent"
+    static let budgetReachedType = "budget_100_percent"
+
+    let id: Int64
+    let type: String
+    let message: String
+    let isRead: Bool
+    let createdAt: String
+
+    var isBudgetAlert: Bool {
+        type == Self.budgetWarningType || type == Self.budgetReachedType
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, message
+        case isRead = "is_read"
+        case createdAt = "created_at"
+    }
+}
+
 /// GET /api/v1/dashboard. Mirrors DashboardService.cc; see backend/docs/dashboard-api.md.
 struct APIDashboard: Decodable, Equatable {
     struct Group: Decodable, Equatable {
