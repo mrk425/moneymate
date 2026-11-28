@@ -183,6 +183,60 @@ final class SessionStore {
         try await authorized { api, token in try await api.deleteRecurringExpense(token: token, id: id) }
     }
 
+    // MARK: - Budgets
+
+    func budgets() async throws -> [APIBudget] {
+        try await authorized { api, token in try await api.budgets(token: token) }
+    }
+
+    func createBudget(_ budget: BudgetRequest) async throws {
+        _ = try await authorized { api, token in try await api.createBudget(token: token, budget: budget) }
+    }
+
+    func updateBudget(id: Int64, _ budget: BudgetRequest) async throws {
+        _ = try await authorized { api, token in try await api.updateBudget(token: token, id: id, budget: budget) }
+    }
+
+    func deleteBudget(id: Int64) async throws {
+        try await authorized { api, token in try await api.deleteBudget(token: token, id: id) }
+    }
+
+    /// This week's report for a weekly budget, this month's for a monthly one.
+    func currentReport(for budget: APIBudget, period: BudgetPeriod) async throws -> APIBudgetReport {
+        try await authorized { api, token in
+            switch budget.budgetFrequency {
+            case .weekly:
+                try await api.weeklyBudgetReport(token: token, budgetId: budget.id, weekStart: period.weekStart)
+            case .monthly:
+                try await api.monthlyBudgetReport(token: token, budgetId: budget.id, month: period.month)
+            }
+        }
+    }
+
+    // MARK: - Spending by category
+
+    func spendingByCategory(from: String, to: String) async throws -> APICategorySpending {
+        try await authorized { api, token in try await api.spendingByCategory(token: token, from: from, to: to) }
+    }
+
+    // MARK: - Savings goals
+
+    func savingsGoals() async throws -> [APISavingsGoal] {
+        try await authorized { api, token in try await api.savingsGoals(token: token) }
+    }
+
+    func createSavingsGoal(_ goal: SavingsGoalRequest) async throws {
+        _ = try await authorized { api, token in try await api.createSavingsGoal(token: token, goal: goal) }
+    }
+
+    func updateSavingsGoal(id: Int64, _ goal: SavingsGoalRequest) async throws {
+        _ = try await authorized { api, token in try await api.updateSavingsGoal(token: token, id: id, goal: goal) }
+    }
+
+    func deleteSavingsGoal(id: Int64) async throws {
+        try await authorized { api, token in try await api.deleteSavingsGoal(token: token, id: id) }
+    }
+
     func updateExpense(groupId: Int64, expenseId: Int64, expense: ExpenseCreateRequest) async throws {
         _ = try await authorized { api, token in
             try await api.updateExpense(token: token, groupId: groupId, expenseId: expenseId, expense: expense)

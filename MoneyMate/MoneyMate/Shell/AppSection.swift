@@ -12,7 +12,7 @@ import Foundation
 import SwiftUI
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case dashboard, transactions, budgets, groups, recurring, reports, settings
+    case dashboard, transactions, budgets, groups, goals, recurring, reports, settings
 
     var id: Self { self }
 
@@ -24,6 +24,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .transactions: "list.bullet"
         case .budgets: "chart.pie"
         case .groups: "person.2"
+        case .goals: "target"
         case .recurring: "arrow.triangle.2.circlepath"
         case .reports: "chart.bar"
         case .settings: "gearshape"

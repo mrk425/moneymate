@@ -538,7 +538,7 @@ private struct AddExpenseSheet: View {
                 Text("Paid by you.")
             }
 
-            Section("Split") {
+            Section {
                 Picker("Split", selection: $mode) {
                     ForEach(SplitMode.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -550,17 +550,30 @@ private struct AddExpenseSheet: View {
                         Toggle(label(member), isOn: includes(member))
                     case .custom:
                         LabeledContent(label(member)) {
-                            TextField("0.00", text: customAmount(member))
+                            // An empty field shows (and gets) its share of what's left.
+                            TextField(Money.text(autoShares[member.id] ?? 0), text: customAmount(member))
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
+                                .accessibilityIdentifier("split.amount.\(member.id)")
                         }
                     }
+                }
+            } header: {
+                Text("Split")
+            } footer: {
+                if mode == .custom {
+                    customSplitFooter
                 }
             }
         } onSave: {
             await save()
         }
         .onAppear(perform: prefill)
+        .onChange(of: mode) { _, newMode in
+            // People switched off under "Equally" stay out of the custom split.
+            guard newMode == .custom else { return }
+            for id in excluded where (customAmounts[id] ?? "").isEmpty { customAmounts[id] = "0" }
+        }
     }
 
     /// Fills the form from `existing` once. An even split shows as "Equally" with the same
@@ -582,7 +595,10 @@ private struct AddExpenseSheet: View {
             excluded = Set(members.map(\.id).filter { shares[$0] == nil })
         } else {
             mode = .custom
-            customAmounts = shares.mapValues(Money.text)
+            // People left out show 0, so changing the total later doesn't pull them back in.
+            customAmounts = Dictionary(uniqueKeysWithValues: members.map {
+                ($0.id, shares[$0.id].map(Money.text) ?? "0")
+            })
         }
     }
 
@@ -595,6 +611,24 @@ private struct AddExpenseSheet: View {
             !excluded.contains(member.id)
         } set: { isIncluded in
             if isIncluded { excluded.remove(member.id) } else { excluded.insert(member.id) }
+        }
+    }
+
+    /// What each empty custom field gets: the total minus the typed amounts, shared equally.
+    private var autoShares: [Int64: Int64] {
+        SplitAutofill.autoShares(totalCents: Money.cents(from: amount), memberIds: members.map(\.id),
+                                 typed: customAmounts)
+    }
+
+    @ViewBuilder
+    private var customSplitFooter: some View {
+        let typed = SplitAutofill.typedCents(customAmounts)
+        let total = Money.cents(from: amount)
+        if let total, typed > total {
+            Text("The amounts you typed are \(Money.decimal(typed - total).currency()) more than the total.")
+                .foregroundStyle(Theme.red)
+        } else {
+            Text("Type an amount for anyone paying a different share; the rest is split equally between everyone else. Clear a field to share it again, or type 0 to leave someone out.")
         }
     }
 
@@ -619,15 +653,28 @@ private struct AddExpenseSheet: View {
             if splits.isEmpty { errorMessage = "The amount is too small to split between \(ids.count) people." }
             return splits.isEmpty ? nil : splits
         case .custom:
+            let shares = SplitAutofill.autoShares(totalCents: amountCents, memberIds: members.map(\.id),
+                                                  typed: customAmounts)
             var splits: [APIExpenseSplit] = []
             for member in members {
                 let text = (customAmounts[member.id] ?? "").trimmingCharacters(in: .whitespaces)
-                if text.isEmpty { continue }
-                guard let cents = Money.cents(from: text) else {
+                let cents: Int64
+                if text.isEmpty {
+                    cents = shares[member.id] ?? 0
+                } else if SplitAutofill.isZero(text) {
+                    cents = 0
+                } else if let typed = Money.cents(from: text) {
+                    cents = typed
+                } else {
                     errorMessage = "Enter a valid amount for \(label(member))."
                     return nil
                 }
-                splits.append(APIExpenseSplit(userId: member.id, shareAmountCents: cents))
+                // The backend needs positive shares; someone with nothing to pay isn't in the split.
+                if cents > 0 { splits.append(APIExpenseSplit(userId: member.id, shareAmountCents: cents)) }
+            }
+            guard !splits.isEmpty else {
+                errorMessage = "Choose at least one person to split with."
+                return nil
             }
             guard splits.reduce(0, { $0 + $1.shareAmountCents }) == amountCents else {
                 errorMessage = "The custom amounts must add up to \(Money.decimal(amountCents).currency())."

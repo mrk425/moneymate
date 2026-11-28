@@ -58,6 +58,37 @@ enum Money {
     }
 }
 
+/// Custom split autofill: amounts the user typed stay fixed, and whatever is left of the total
+/// is shared as evenly as cents allow between everyone whose field is still empty.
+/// $100 between 4 people with $30 typed for one gives the other three $23.34, $23.33, $23.33.
+enum SplitAutofill {
+    /// Typing 0 leaves that person out of the split instead of giving them a share.
+    static func isZero(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard !trimmed.isEmpty, trimmed.allSatisfy({ $0 == "0" || $0 == "." }), trimmed.contains("0") else { return false }
+        return true
+    }
+
+    /// Cents typed so far; unfinished or invalid text counts as nothing until it parses.
+    static func typedCents(_ typed: [Int64: String]) -> Int64 {
+        typed.values.reduce(0) { $0 + (Money.cents(from: $1) ?? 0) }
+    }
+
+    /// The share for each member with an empty field. Zero when nothing is left to share.
+    static func autoShares(totalCents: Int64?, memberIds: [Int64], typed: [Int64: String]) -> [Int64: Int64] {
+        let open = memberIds.filter { (typed[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+        var shares = Dictionary(uniqueKeysWithValues: open.map { ($0, Int64(0)) })
+        guard let totalCents, !open.isEmpty else { return shares }
+        let remaining = totalCents - typedCents(typed)
+        guard remaining > 0 else { return shares }
+        let count = Int64(open.count)
+        for (index, id) in open.enumerated() {
+            shares[id] = remaining / count + (Int64(index) < remaining % count ? 1 : 0)
+        }
+        return shares
+    }
+}
+
 extension String {
     /// The backend's UTC timestamps, e.g. "2026-10-27T12:00:00Z".
     var backendDate: Date? {
