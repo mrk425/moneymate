@@ -156,16 +156,21 @@ struct DashboardView: View {
     }
 
     private var header: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top) {
-                greeting
-                Spacer(minLength: 16)
-                monthMenu
+        HStack(alignment: .top, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top) {
+                    greeting
+                    Spacer(minLength: 16)
+                    monthMenu
+                }
+                VStack(alignment: .leading, spacing: 16) {
+                    greeting
+                    monthMenu
+                }
             }
-            VStack(alignment: .leading, spacing: 16) {
-                greeting
-                monthMenu
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Budget and goal alerts (stories #9 and #13).
+            NotificationBell()
         }
     }
 
@@ -751,17 +756,20 @@ private enum PreviewData {
     DashboardView(userName: "Yazan", state: .loaded(PreviewData.summary),
                   derived: PreviewData.derived, selectedMonth: "2026-11")
         .background(Theme.background)
+        .environment(SessionStore(previewUser: .preview))
 }
 
 #Preview("Empty") {
     DashboardView(state: .loaded(DashboardSummary(month: "2026-11", spent: 0, income: 0)))
         .background(Theme.background)
+        .environment(SessionStore(previewUser: .preview))
 }
 
 #Preview("No budget") {
     DashboardView(state: .loaded(DashboardSummary(month: "2026-11", spent: 145, income: 900)),
                   derived: PreviewData.derived)
         .background(Theme.background)
+        .environment(SessionStore(previewUser: .preview))
 }
 
 #Preview("Over budget") {
@@ -771,11 +779,13 @@ private enum PreviewData {
                                                   groupBalances: PreviewData.summary.groupBalances)),
                   derived: PreviewData.derived)
         .background(Theme.background)
+        .environment(SessionStore(previewUser: .preview))
 }
 
 #Preview("Error") {
     DashboardView(state: .failed("Can't reach the MoneyMate server at http://127.0.0.1:8080."))
         .background(Theme.background)
+        .environment(SessionStore(previewUser: .preview))
 }
 
 #Preview("Wide", traits: .fixedLayout(width: 940, height: 1400)) {

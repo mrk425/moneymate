@@ -2,10 +2,11 @@
 //  GroupDetailView.swift
 //  MoneyMate
 //
-//  One group: balances, who pays whom, shared expenses, members, and the actions on them
-//  (add member, add expense, settle up, receipts, rename, leave). The backend does all
+//  One group: balances, who pays whom, payment history (story #21), shared expenses, members,
+//  and the actions on them (add member, add expense, settle up with optional proof, receipts,
+//  rename, leave). The backend does all
 //  the calculating and enforces the rules; the screen only offers what's allowed:
-//  the owner adds members, you can only log what you paid, and you leave only when even.
+//  the owner adds members, any member can record who paid, and you leave only when even.
 //
 
 import PhotosUI
@@ -20,6 +21,7 @@ struct GroupDetailView: View {
         case settleUp(recipientId: Int64?)
         case expense(APIExpense)
         case editExpense(APIExpense)
+        case settlement(APISettlementHistoryItem)
 
         var id: String {
             switch self {
@@ -29,6 +31,7 @@ struct GroupDetailView: View {
             case .settleUp(let recipientId): "settleUp-\(recipientId.map(String.init) ?? "any")"
             case .expense(let expense): "expense-\(expense.id)"
             case .editExpense(let expense): "edit-expense-\(expense.id)"
+            case .settlement(let settlement): "settlement-\(settlement.id)"
             }
         }
     }
@@ -42,6 +45,7 @@ struct GroupDetailView: View {
     @State private var detail: APIGroupDetail?
     @State private var balances: [APIBalance] = []
     @State private var expenses: [APIExpense] = []
+    @State private var settlements: [APISettlementHistoryItem] = []
     /// Nil until the first load, so the card doesn't flash "settled up" before it knows.
     @State private var suggestions: [APISuggestedSettlement]?
     @State private var errorMessage: String?
@@ -84,6 +88,19 @@ struct GroupDetailView: View {
 
                 if let suggestions, !otherMembers.isEmpty {
                     suggestedPayments(suggestions)
+                }
+
+                if !settlements.isEmpty {
+                    GroupCard(title: "Payment History") {
+                        ForEach(settlements) { settlement in
+                            Button {
+                                sheet = .settlement(settlement)
+                            } label: {
+                                SettlementRow(settlement: settlement, userId: userId)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
 
                 GroupCard(title: "Expenses") {
@@ -154,7 +171,7 @@ struct GroupDetailView: View {
                 RenameGroupSheet(groupId: group.id, currentName: name) { await load() }
             case .addExpense:
                 if let userId {
-                    AddExpenseSheet(groupId: group.id, payerId: userId, members: members) { await load() }
+                    AddExpenseSheet(groupId: group.id, currentUserId: userId, members: members) { await load() }
                 }
             case .settleUp(let recipientId):
                 if let userId {
@@ -168,9 +185,11 @@ struct GroupDetailView: View {
                                    onEdit: canEdit(expense) ? { self.sheet = .editExpense(expense) } : nil)
             case .editExpense(let expense):
                 if let userId {
-                    AddExpenseSheet(groupId: group.id, payerId: userId, members: members,
+                    AddExpenseSheet(groupId: group.id, currentUserId: userId, members: members,
                                     existing: expense) { await load() }
                 }
+            case .settlement(let settlement):
+                SettlementDetailSheet(settlement: settlement, userId: userId) { await load() }
             }
         }
     }
@@ -294,13 +313,15 @@ struct GroupDetailView: View {
             async let loadedBalances = session.balances(groupId: group.id)
             async let loadedExpenses = session.expenses(groupId: group.id)
             async let loadedSuggestions = session.suggestedSettlements(groupId: group.id)
-            let (newDetail, newBalances, newExpenses, newSuggestions) =
-                try await (loadedDetail, loadedBalances, loadedExpenses, loadedSuggestions)
+            async let loadedSettlements = session.settlements(groupId: group.id)
+            let (newDetail, newBalances, newExpenses, newSuggestions, newSettlements) =
+                try await (loadedDetail, loadedBalances, loadedExpenses, loadedSuggestions, loadedSettlements)
             // Assign only what changed, so a sync that finds nothing new doesn't redraw the screen.
             if detail != newDetail { detail = newDetail }
             if balances != newBalances { balances = newBalances }
             if expenses != newExpenses { expenses = newExpenses }
             if suggestions != newSuggestions { suggestions = newSuggestions }
+            if settlements != newSettlements { settlements = newSettlements }
             if errorMessage != nil { errorMessage = nil }
         } catch where !error.isCancellation {
             errorMessage = error.localizedDescription
@@ -425,6 +446,35 @@ private struct ExpenseRow: View {
     }
 }
 
+private struct SettlementRow: View {
+    let settlement: APISettlementHistoryItem
+    let userId: Int64?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            CategoryIcon(systemName: "arrow.left.arrow.right", color: Theme.teal, size: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(SettlementText.title(settlement, userId: userId))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.navy)
+                Text(SettlementText.subtitle(settlement))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            Spacer(minLength: 8)
+            if settlement.hasProof {
+                Image(systemName: "paperclip")
+                    .foregroundStyle(Theme.secondaryText)
+                    .accessibilityLabel("Has proof")
+            }
+            Text(Money.decimal(settlement.amountCents).currency())
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.navy)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
 private struct MemberRow: View {
     let member: APIGroupMember
     let isOwner: Bool
@@ -510,12 +560,13 @@ private struct AddExpenseSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let groupId: Int64
-    let payerId: Int64
+    let currentUserId: Int64
     let members: [APIGroupMember]
     /// When set, the form edits this expense instead of adding a new one.
-    var existing: APIExpense? = nil
+    let existing: APIExpense?
     let onAdded: () async -> Void
 
+    @State private var paidByUserId: Int64
     @State private var didPrefill = false
     @State private var title = ""
     @State private var description = ""
@@ -526,6 +577,16 @@ private struct AddExpenseSheet: View {
     @State private var errorMessage: String?
     @State private var isSaving = false
 
+    init(groupId: Int64, currentUserId: Int64, members: [APIGroupMember],
+         existing: APIExpense? = nil, onAdded: @escaping () async -> Void) {
+        self.groupId = groupId
+        self.currentUserId = currentUserId
+        self.members = members
+        self.existing = existing
+        self.onAdded = onAdded
+        _paidByUserId = State(initialValue: existing?.paidByUserId ?? currentUserId)
+    }
+
     var body: some View {
         FormSheet(title: existing == nil ? "Add Expense" : "Edit Expense",
                   isSaving: isSaving, errorMessage: errorMessage) {
@@ -534,11 +595,23 @@ private struct AddExpenseSheet: View {
                 TextField("Amount", text: $amount)
                     .keyboardType(.decimalPad)
                 TextField("Description (optional)", text: $description)
-            } footer: {
-                Text("Paid by you.")
+                if existing == nil {
+                    Picker("Paid by", selection: $paidByUserId) {
+                        ForEach(members) { member in
+                            Text(payerLabel(member)).tag(member.id)
+                                .accessibilityIdentifier("expense.payer.\(member.id)")
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("expense.payer")
+                } else {
+                    LabeledContent("Paid by", value: members.first { $0.id == paidByUserId }
+                        .map(payerLabel) ?? "Member #\(paidByUserId)")
+                        .accessibilityIdentifier("expense.payer.readonly")
+                }
             }
 
-            Section("Split") {
+            Section {
                 Picker("Split", selection: $mode) {
                     ForEach(SplitMode.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -548,19 +621,33 @@ private struct AddExpenseSheet: View {
                     switch mode {
                     case .equal:
                         Toggle(label(member), isOn: includes(member))
+                            .accessibilityIdentifier("split.member.\(member.id)")
                     case .custom:
                         LabeledContent(label(member)) {
-                            TextField("0.00", text: customAmount(member))
+                            // An empty field shows (and gets) its share of what's left.
+                            TextField(Money.text(autoShares[member.id] ?? 0), text: customAmount(member))
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
+                                .accessibilityIdentifier("split.amount.\(member.id)")
                         }
                     }
+                }
+            } header: {
+                Text("Split")
+            } footer: {
+                if mode == .custom {
+                    customSplitFooter
                 }
             }
         } onSave: {
             await save()
         }
         .onAppear(perform: prefill)
+        .onChange(of: mode) { _, newMode in
+            // People switched off under "Equally" stay out of the custom split.
+            guard newMode == .custom else { return }
+            for id in excluded where (customAmounts[id] ?? "").isEmpty { customAmounts[id] = "0" }
+        }
     }
 
     /// Fills the form from `existing` once. An even split shows as "Equally" with the same
@@ -582,12 +669,19 @@ private struct AddExpenseSheet: View {
             excluded = Set(members.map(\.id).filter { shares[$0] == nil })
         } else {
             mode = .custom
-            customAmounts = shares.mapValues(Money.text)
+            // People left out show 0, so changing the total later doesn't pull them back in.
+            customAmounts = Dictionary(uniqueKeysWithValues: members.map {
+                ($0.id, shares[$0.id].map(Money.text) ?? "0")
+            })
         }
     }
 
     private func label(_ member: APIGroupMember) -> String {
-        member.id == payerId ? "You" : member.name
+        member.id == currentUserId ? "You" : member.name
+    }
+
+    private func payerLabel(_ member: APIGroupMember) -> String {
+        member.id == currentUserId ? "You" : "\(member.name) (@\(member.username))"
     }
 
     private func includes(_ member: APIGroupMember) -> Binding<Bool> {
@@ -595,6 +689,24 @@ private struct AddExpenseSheet: View {
             !excluded.contains(member.id)
         } set: { isIncluded in
             if isIncluded { excluded.remove(member.id) } else { excluded.insert(member.id) }
+        }
+    }
+
+    /// What each empty custom field gets: the total minus the typed amounts, shared equally.
+    private var autoShares: [Int64: Int64] {
+        SplitAutofill.autoShares(totalCents: Money.cents(from: amount), memberIds: members.map(\.id),
+                                 typed: customAmounts)
+    }
+
+    @ViewBuilder
+    private var customSplitFooter: some View {
+        let typed = SplitAutofill.typedCents(customAmounts)
+        let total = Money.cents(from: amount)
+        if let total, typed > total {
+            Text("The amounts you typed are \(Money.decimal(typed - total).currency()) more than the total.")
+                .foregroundStyle(Theme.red)
+        } else {
+            Text("Type an amount for anyone paying a different share; the rest is split equally between everyone else. Clear a field to share it again, or type 0 to leave someone out.")
         }
     }
 
@@ -619,15 +731,28 @@ private struct AddExpenseSheet: View {
             if splits.isEmpty { errorMessage = "The amount is too small to split between \(ids.count) people." }
             return splits.isEmpty ? nil : splits
         case .custom:
+            let shares = SplitAutofill.autoShares(totalCents: amountCents, memberIds: members.map(\.id),
+                                                  typed: customAmounts)
             var splits: [APIExpenseSplit] = []
             for member in members {
                 let text = (customAmounts[member.id] ?? "").trimmingCharacters(in: .whitespaces)
-                if text.isEmpty { continue }
-                guard let cents = Money.cents(from: text) else {
+                let cents: Int64
+                if text.isEmpty {
+                    cents = shares[member.id] ?? 0
+                } else if SplitAutofill.isZero(text) {
+                    cents = 0
+                } else if let typed = Money.cents(from: text) {
+                    cents = typed
+                } else {
                     errorMessage = "Enter a valid amount for \(label(member))."
                     return nil
                 }
-                splits.append(APIExpenseSplit(userId: member.id, shareAmountCents: cents))
+                // The backend needs positive shares; someone with nothing to pay isn't in the split.
+                if cents > 0 { splits.append(APIExpenseSplit(userId: member.id, shareAmountCents: cents)) }
+            }
+            guard !splits.isEmpty else {
+                errorMessage = "Choose at least one person to split with."
+                return nil
             }
             guard splits.reduce(0, { $0 + $1.shareAmountCents }) == amountCents else {
                 errorMessage = "The custom amounts must add up to \(Money.decimal(amountCents).currency())."
@@ -663,7 +788,7 @@ private struct AddExpenseSheet: View {
                 title: trimmedTitle,
                 description: trimmedDescription.isEmpty ? nil : trimmedDescription,
                 amountCents: amountCents,
-                paidByUserId: payerId,
+                paidByUserId: paidByUserId,
                 splits: splits)
             if let existing {
                 try await session.updateExpense(groupId: groupId, expenseId: existing.id, expense: request)
@@ -745,6 +870,12 @@ private struct SettleUpSheet: View {
     @State private var amount = ""
     @State private var errorMessage: String?
     @State private var isSaving = false
+    // Story #21: an optional screenshot of the transfer, sent right after the settlement.
+    @State private var proofItem: PhotosPickerItem?
+    @State private var proof: ReceiptFile?
+    /// Set once the settlement is recorded, so a retry after a failed proof upload
+    /// only re-sends the proof instead of recording the payment twice.
+    @State private var recordedId: Int64?
 
     /// Whoever is owed the most comes first, as the likeliest person to pay.
     private var recipients: [APIBalance] {
@@ -759,14 +890,42 @@ private struct SettleUpSheet: View {
                 }
                 TextField("Amount", text: $amount)
                     .keyboardType(.decimalPad)
+                    .disabled(recordedId != nil)
             } footer: {
                 Text("This records a payment you already made. It moves no money and can't be undone.")
+            }
+
+            Section {
+                PhotosPicker(proof == nil ? "Attach Photo" : "Replace Photo", selection: $proofItem, matching: .images)
+                if proof != nil {
+                    Label("Photo attached", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.green)
+                    Button("Remove Photo", role: .destructive) {
+                        proof = nil
+                        proofItem = nil
+                    }
+                }
+            } header: {
+                Text("Proof (optional)")
+            } footer: {
+                Text("A screenshot of the e-transfer, so the group can see you paid. You can also add it later from Payment History.")
             }
         } onSave: {
             await save()
         }
         .onAppear(perform: prefill)
-        .onChange(of: recipientId) { prefill() }
+        .onChange(of: recipientId) { if recordedId == nil { prefill() } }
+        .onChange(of: proofItem) { _, item in
+            guard let item else { return }
+            Task {
+                do {
+                    proof = try await UploadFile.jpeg(from: item, filename: "proof.jpg")
+                    if proof == nil { errorMessage = "That photo couldn't be read." }
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
     }
 
     private var myPayments: [APISuggestedSettlement] {
@@ -798,12 +957,32 @@ private struct SettleUpSheet: View {
             errorMessage = "Enter a valid amount, like 12.50."
             return
         }
+        if let proof, proof.data.count > ReceiptFile.maxBytes {
+            errorMessage = "That photo is larger than 5 MB."
+            return
+        }
         errorMessage = nil
         isSaving = true
         defer { isSaving = false }
         do {
-            try await session.recordSettlement(groupId: groupId, settlement: SettlementCreateRequest(
-                fromUserId: senderId, toUserId: recipientId, amountCents: amountCents))
+            let settlementId: Int64
+            if let recordedId {
+                settlementId = recordedId
+            } else {
+                settlementId = try await session.recordSettlement(groupId: groupId, settlement: SettlementCreateRequest(
+                    fromUserId: senderId, toUserId: recipientId, amountCents: amountCents)).id
+                recordedId = settlementId
+            }
+            if let proof {
+                do {
+                    try await session.uploadSettlementProof(groupId: groupId, settlementId: settlementId, file: proof)
+                } catch {
+                    await onRecorded()
+                    errorMessage = "The payment was recorded, but the photo didn't upload: "
+                        + "\(error.localizedDescription) Tap Record to try the photo again."
+                    return
+                }
+            }
             await onRecorded()
             dismiss()
         } catch {
@@ -889,9 +1068,7 @@ private struct ExpenseDetailSheet: View {
         await work {
             do {
                 let file = try await session.receipt(groupId: expense.groupId, expenseId: expense.id)
-                let url = FileManager.default.temporaryDirectory.appending(path: file.filename)
-                try file.data.write(to: url, options: [.atomic, .completeFileProtection])
-                previewURL = url
+                previewURL = try UploadFile.previewURL(for: file)
             } catch APIError.server(_, "receipt_not_found", _) {
                 message = "No receipt has been added yet."
             }
@@ -901,24 +1078,17 @@ private struct ExpenseDetailSheet: View {
     /// Photos can be HEIC, which the backend refuses, so always send a JPEG.
     private func uploadPhoto(_ item: PhotosPickerItem) async {
         await work {
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.8) else {
+            guard let jpeg = try await UploadFile.jpeg(from: item, filename: "receipt.jpg") else {
                 message = "That photo couldn't be read."
                 return
             }
-            try await upload(ReceiptFile(filename: "receipt.jpg", contentType: "image/jpeg", data: jpeg))
+            try await upload(jpeg)
         }
     }
 
     private func uploadFile(_ result: Result<URL, Error>) async {
         await work {
-            let url = try result.get()
-            let hasAccess = url.startAccessingSecurityScopedResource()
-            defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
-            let type = UTType(filenameExtension: url.pathExtension)
-            try await upload(ReceiptFile(filename: url.lastPathComponent,
-                                         contentType: type?.preferredMIMEType ?? "application/octet-stream",
-                                         data: try Data(contentsOf: url)))
+            try await upload(try UploadFile.file(at: result.get()))
         }
     }
 
@@ -940,6 +1110,150 @@ private struct ExpenseDetailSheet: View {
         } catch {
             message = error.localizedDescription
         }
+    }
+}
+
+// MARK: - Settlement details and proof (story #21)
+
+private struct SettlementDetailSheet: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(\.dismiss) private var dismiss
+
+    let settlement: APISettlementHistoryItem
+    let userId: Int64?
+    let onChanged: () async -> Void
+
+    @State private var hasProof: Bool
+    @State private var photo: PhotosPickerItem?
+    @State private var isImportingFile = false
+    @State private var isWorking = false
+    @State private var message: String?
+    @State private var previewURL: URL?
+
+    init(settlement: APISettlementHistoryItem, userId: Int64?, onChanged: @escaping () async -> Void) {
+        self.settlement = settlement
+        self.userId = userId
+        self.onChanged = onChanged
+        _hasProof = State(initialValue: settlement.hasProof)
+    }
+
+    /// Only the person who paid can attach proof; everyone in the group can see it.
+    private var isSender: Bool { settlement.fromUserId == userId }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Amount", value: Money.decimal(settlement.amountCents).currency())
+                    LabeledContent("Paid by", value: settlement.fromUserId == userId ? "You" : settlement.fromName)
+                    LabeledContent("Paid to", value: settlement.toUserId == userId ? "You" : settlement.toName)
+                    if let date = settlement.createdAt.backendDate {
+                        LabeledContent("Recorded", value: date.formatted(date: .abbreviated, time: .shortened))
+                    }
+                }
+
+                Section {
+                    if hasProof {
+                        Button("View Proof") { Task { await viewProof() } }
+                    } else {
+                        Text(isSender ? "No proof attached yet." : "\(settlement.fromName) hasn't attached proof.")
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    if isSender {
+                        PhotosPicker(hasProof ? "Replace with Photo" : "Add Photo", selection: $photo, matching: .images)
+                        Button(hasProof ? "Replace with File" : "Add File") { isImportingFile = true }
+                    }
+                } header: {
+                    Text("Proof of payment")
+                } footer: {
+                    Text(message ?? "JPEG, PNG or PDF, up to 5 MB.")
+                }
+                .disabled(isWorking)
+            }
+            .navigationTitle("Payment")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    if isWorking {
+                        ProgressView()
+                    } else {
+                        Button("Done") { dismiss() }
+                    }
+                }
+            }
+            .onChange(of: photo) { _, item in
+                if let item { Task { await uploadPhoto(item) } }
+            }
+            .fileImporter(isPresented: $isImportingFile, allowedContentTypes: [.jpeg, .png, .pdf]) { result in
+                Task { await work { try await upload(try UploadFile.file(at: result.get())) } }
+            }
+            .quickLookPreview($previewURL)
+        }
+    }
+
+    private func viewProof() async {
+        await work {
+            let file = try await session.settlementProof(groupId: settlement.groupId, settlementId: settlement.id)
+            previewURL = try UploadFile.previewURL(for: file)
+        }
+    }
+
+    private func uploadPhoto(_ item: PhotosPickerItem) async {
+        await work {
+            guard let jpeg = try await UploadFile.jpeg(from: item, filename: "proof.jpg") else {
+                message = "That photo couldn't be read."
+                return
+            }
+            try await upload(jpeg)
+        }
+    }
+
+    private func upload(_ file: ReceiptFile) async throws {
+        guard file.data.count <= ReceiptFile.maxBytes else {
+            message = "That file is larger than 5 MB."
+            return
+        }
+        try await session.uploadSettlementProof(groupId: settlement.groupId, settlementId: settlement.id, file: file)
+        hasProof = true
+        message = "Proof saved."
+        await onChanged()
+    }
+
+    private func work(_ action: () async throws -> Void) async {
+        isWorking = true
+        defer { isWorking = false }
+        message = nil
+        do {
+            try await action()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}
+
+/// Turning picked photos and files into what the receipt and proof routes accept.
+private enum UploadFile {
+    /// Photos can be HEIC, which the backend refuses, so always send a JPEG.
+    static func jpeg(from item: PhotosPickerItem, filename: String) async throws -> ReceiptFile? {
+        guard let data = try await item.loadTransferable(type: Data.self),
+              let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.8) else { return nil }
+        return ReceiptFile(filename: filename, contentType: "image/jpeg", data: jpeg)
+    }
+
+    static func file(at url: URL) throws -> ReceiptFile {
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+        let type = UTType(filenameExtension: url.pathExtension)
+        return ReceiptFile(filename: url.lastPathComponent,
+                           contentType: type?.preferredMIMEType ?? "application/octet-stream",
+                           data: try Data(contentsOf: url))
+    }
+
+    /// Writes a downloaded file somewhere Quick Look can open it.
+    static func previewURL(for file: ReceiptFile) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: file.filename)
+        try file.data.write(to: url, options: [.atomic, .completeFileProtection])
+        return url
     }
 }
 

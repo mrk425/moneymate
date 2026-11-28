@@ -178,6 +178,92 @@ struct APIClient {
         try Self.requireSuccess(status: status, data: data)
     }
 
+    // MARK: - Budgets
+
+    func budgets(token: String) async throws -> [APIBudget] {
+        try await allPages("/api/v1/budgets", token: token)
+    }
+
+    func createBudget(token: String, budget: BudgetRequest) async throws -> APIBudget {
+        try await send("POST", "/api/v1/budgets", body: budget, token: token)
+    }
+
+    func updateBudget(token: String, id: Int64, budget: BudgetRequest) async throws -> APIBudget {
+        try await send("PUT", "/api/v1/budgets/\(id)", body: budget, token: token)
+    }
+
+    /// 409 `budget_in_use` while expenses are linked to it.
+    func deleteBudget(token: String, id: Int64) async throws {
+        try await sendEmpty("DELETE", "/api/v1/budgets/\(id)", token: token)
+    }
+
+    /// Planned vs actual for a monthly budget in "YYYY-MM".
+    func monthlyBudgetReport(token: String, budgetId: Int64, month: String) async throws -> APIBudgetReport {
+        let parts = month.split(separator: "-")
+        guard parts.count == 2 else { throw APIError.invalidURL }
+        return try await send("GET", "/api/v1/reports/\(parts[0])/\(parts[1])?budget_id=\(budgetId)", token: token)
+    }
+
+    /// Planned vs actual for a weekly budget; `weekStart` must be a Monday.
+    func weeklyBudgetReport(token: String, budgetId: Int64, weekStart: String) async throws -> APIBudgetReport {
+        try await send("GET", "/api/v1/reports/weekly?budget_id=\(budgetId)&week_start=\(weekStart)", token: token)
+    }
+
+    // MARK: - Spending by category
+
+    /// Both dates are inclusive "YYYY-MM-DD".
+    func spendingByCategory(token: String, from: String, to: String) async throws -> APICategorySpending {
+        try await send("GET", "/api/v1/spending/by-category?from=\(from)&to=\(to)", token: token)
+    }
+
+    // MARK: - Savings goals
+
+    /// Not paginated; soonest target date first.
+    func savingsGoals(token: String) async throws -> [APISavingsGoal] {
+        let page: APIPage<APISavingsGoal> = try await send("GET", "/api/v1/savings-goals", token: token)
+        return page.items
+    }
+
+    func createSavingsGoal(token: String, goal: SavingsGoalRequest) async throws -> APISavingsGoal {
+        try await send("POST", "/api/v1/savings-goals", body: goal, token: token)
+    }
+
+    func updateSavingsGoal(token: String, id: Int64, goal: SavingsGoalRequest) async throws -> APISavingsGoal {
+        try await send("PUT", "/api/v1/savings-goals/\(id)", body: goal, token: token)
+    }
+
+    func deleteSavingsGoal(token: String, id: Int64) async throws {
+        try await sendEmpty("DELETE", "/api/v1/savings-goals/\(id)", token: token)
+    }
+
+    // MARK: - Goal contributions
+
+    /// Newest date first. Not paginated.
+    func contributions(token: String, goalId: Int64) async throws -> [APIGoalContribution] {
+        let page: APIPage<APIGoalContribution> = try await send(
+            "GET", "/api/v1/savings-goals/\(goalId)/contributions", token: token)
+        return page.items
+    }
+
+    func addContribution(token: String, goalId: Int64,
+                         contribution: GoalContributionRequest) async throws -> APIContributionResult {
+        try await send("POST", "/api/v1/savings-goals/\(goalId)/contributions", body: contribution, token: token)
+    }
+
+    func deleteContribution(token: String, goalId: Int64, contributionId: Int64) async throws {
+        try await sendEmpty("DELETE", "/api/v1/savings-goals/\(goalId)/contributions/\(contributionId)", token: token)
+    }
+
+    // MARK: - Notifications
+
+    func notifications(token: String) async throws -> [APINotification] {
+        try await allPages("/api/v1/notifications", token: token)
+    }
+
+    func markNotificationRead(token: String, id: Int64) async throws -> APINotification {
+        try await send("PUT", "/api/v1/notifications/\(id)/read", token: token)
+    }
+
     func balances(token: String, groupId: Int64) async throws -> APIBalances {
         try await send("GET", "/api/v1/groups/\(groupId)/balances", token: token)
     }
@@ -191,24 +277,63 @@ struct APIClient {
     }
 
     func uploadReceipt(token: String, groupId: Int64, expenseId: Int64, file: ReceiptFile) async throws -> APIReceipt {
-        let request = try makeRequest("POST", "/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt", token: token)
-        var multipart = request
-        let boundary = "MoneyMate-\(UUID().uuidString)"
-        multipart.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        multipart.httpBody = Self.multipartBody(file, boundary: boundary)
-        let (data, status) = try await perform(multipart)
-        return try Self.decode(APIReceipt.self, status: status, data: data)
+        try await upload(file, to: "/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt", token: token)
     }
 
     func receipt(token: String, groupId: Int64, expenseId: Int64) async throws -> ReceiptFile {
-        let path = "/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt"
+        try await download("/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt",
+                           filename: "receipt-\(expenseId)", token: token)
+    }
+
+    // MARK: - Settlement history and proof (story #21)
+
+    func settlements(token: String, groupId: Int64) async throws -> [APISettlementHistoryItem] {
+        let history: APISettlementHistory = try await send("GET", "/api/v1/groups/\(groupId)/settlements", token: token)
+        return history.items
+    }
+
+    /// Only the person who paid may attach proof (422 sender_mismatch otherwise).
+    func uploadSettlementProof(token: String, groupId: Int64, settlementId: Int64,
+                               file: ReceiptFile) async throws -> APISettlementProof {
+        try await upload(file, to: "/api/v1/groups/\(groupId)/settlements/\(settlementId)/proof", token: token)
+    }
+
+    func settlementProof(token: String, groupId: Int64, settlementId: Int64) async throws -> ReceiptFile {
+        try await download("/api/v1/groups/\(groupId)/settlements/\(settlementId)/proof",
+                           filename: "settlement-\(settlementId)-proof", token: token)
+    }
+
+    /// Sends one file as the single `file` part the receipt and proof routes expect.
+    private func upload<Response: Decodable>(_ file: ReceiptFile, to path: String, token: String) async throws -> Response {
+        var request = try makeRequest("POST", path, token: token)
+        let boundary = "MoneyMate-\(UUID().uuidString)"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Self.multipartBody(file, boundary: boundary)
+        let (data, status) = try await perform(request)
+        return try Self.decode(Response.self, status: status, data: data)
+    }
+
+    /// A stored JPEG, PNG or PDF, named `filename` plus the extension its type calls for.
+    private func download(_ path: String, filename: String, token: String) async throws -> ReceiptFile {
         let request = try makeRequest("GET", path, token: token)
         let (data, response) = try await performRaw(request)
         try Self.requireSuccess(status: response.statusCode, data: data)
         let contentType = response.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream"
         let fileExtension = contentType.hasPrefix("application/pdf") ? "pdf"
             : contentType.hasPrefix("image/png") ? "png" : "jpg"
-        return ReceiptFile(filename: "receipt-\(expenseId).\(fileExtension)", contentType: contentType, data: data)
+        return ReceiptFile(filename: "\(filename).\(fileExtension)", contentType: contentType, data: data)
+    }
+
+    // MARK: - Budgets and alerts
+
+    /// Newest first. Story #9 reads this for the 80% and 100% budget alerts.
+    func notifications(token: String) async throws -> [APINotification] {
+        try await allPages("/api/v1/notifications", token: token)
+    }
+
+    /// Idempotent: marking an already-read notification succeeds.
+    func markNotificationRead(token: String, id: Int64) async throws -> APINotification {
+        try await send("PUT", "/api/v1/notifications/\(id)/read", token: token)
     }
 
     // MARK: - Transport
@@ -224,6 +349,13 @@ struct APIClient {
         }
         let (data, status) = try await perform(request)
         return try Self.decode(Response.self, status: status, data: data)
+    }
+
+    /// For routes that answer 204 with an empty body.
+    private func sendEmpty(_ method: String, _ path: String, token: String) async throws {
+        let request = try makeRequest(method, path, token: token)
+        let (data, status) = try await perform(request)
+        try Self.requireSuccess(status: status, data: data)
     }
 
     /// List routes cap `page_size` at 100, so keep asking until a short page comes back.

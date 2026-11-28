@@ -55,7 +55,7 @@ struct APIContractTests {
         let data = try JSONEncoder().encode(preferences)
         let object = try json(data)
         #expect(Set(object.keys) == ["currency", "month_start_day", "budget_alerts",
-                                     "weekly_summary", "bill_reminders", "face_id_lock"])
+                                     "weekly_summary", "bill_reminders", "face_id_lock", "goal_alerts"])
         #expect(try JSONDecoder().decode(UserPreferences.self, from: data) == preferences)
     }
 

@@ -312,13 +312,13 @@ final class BackendIntegrationUITests: XCTestCase {
 
     // MARK: - Backend helpers (the "other member" in the live-update test)
 
-    private struct APIAccount {
+    struct APIAccount {
         let id: Int
         let token: String
     }
 
     @MainActor
-    private func friendPays(cents: Int, title: String, sharedWith ownerId: Int, friend: APIAccount, groupId: Int,
+    func friendPays(cents: Int, title: String, sharedWith ownerId: Int, friend: APIAccount, groupId: Int,
                             ownerShare: Int) async throws {
         var splits = [["user_id": ownerId, "share_amount_cents": ownerShare]]
         if cents > ownerShare {
@@ -330,14 +330,14 @@ final class BackendIntegrationUITests: XCTestCase {
     }
 
     @MainActor
-    private func apiRegister(name: String, email: String, password: String) async throws -> APIAccount {
+    func apiRegister(name: String, email: String, password: String) async throws -> APIAccount {
         let body = try await api("POST", "/auth/register", ["name": name, "email": email, "password": password])
         let user = try XCTUnwrap(body["user"] as? [String: Any])
         return APIAccount(id: try XCTUnwrap(user["id"] as? Int), token: try XCTUnwrap(body["token"] as? String))
     }
 
     @MainActor
-    private func api(_ method: String, _ path: String, _ body: [String: Any]?, token: String? = nil) async throws
+    func api(_ method: String, _ path: String, _ body: [String: Any]?, token: String? = nil) async throws
         -> [String: Any] {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:8080/api/v1" + path)!)
         request.httpMethod = method
@@ -362,7 +362,7 @@ final class BackendIntegrationUITests: XCTestCase {
     // MARK: - UI helpers
 
     @MainActor
-    private func register(_ app: XCUIApplication, name: String, email: String, password: String) {
+    func register(_ app: XCUIApplication, name: String, email: String, password: String) {
         app.buttons["auth.mode.signUp"].tap()
         type(name, into: app.textFields["Your name"])
         type(email, into: app.textFields["you@queensu.ca"])
@@ -372,14 +372,14 @@ final class BackendIntegrationUITests: XCTestCase {
     }
 
     @MainActor
-    private func logIn(_ app: XCUIApplication, email: String, password: String) {
+    func logIn(_ app: XCUIApplication, email: String, password: String) {
         type(email, into: app.textFields["you@queensu.ca"])
         type(password, into: app.secureTextFields["Password"])
         submit(app)
     }
 
     @MainActor
-    private func tapButton(_ label: String, in app: XCUIApplication) {
+    func tapButton(_ label: String, in app: XCUIApplication) {
         let predicate = NSPredicate(format: "label CONTAINS %@", label)
         let button = app.buttons.matching(predicate).firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 15), "No \(label) button")
@@ -388,7 +388,7 @@ final class BackendIntegrationUITests: XCTestCase {
     }
 
     @MainActor
-    private func openGroups(_ app: XCUIApplication) {
+    func openGroups(_ app: XCUIApplication) {
         let header = app.staticTexts["Split expenses and settle up"]
         for _ in 0..<5 where !header.exists {
             if dismissSavePasswordPrompt() { continue }
@@ -404,7 +404,7 @@ final class BackendIntegrationUITests: XCTestCase {
 
     /// Picks an item from the group screen's "…" menu.
     @MainActor
-    private func openGroupMenuItem(_ item: String, in app: XCUIApplication) {
+    func openGroupMenuItem(_ item: String, in app: XCUIApplication) {
         let menu = app.buttons["group.options"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         let button = app.buttons[item]
@@ -418,7 +418,7 @@ final class BackendIntegrationUITests: XCTestCase {
 
     /// From the Groups list, opens a group and waits for its screen.
     @MainActor
-    private func openGroup(_ app: XCUIApplication, named groupName: String, memberCount: Int) {
+    func openGroup(_ app: XCUIApplication, named groupName: String, memberCount: Int) {
         let groupRow = app.staticTexts[groupName]
         XCTAssertTrue(groupRow.waitForExistence(timeout: 15))
         // A tap that lands while the list is still appearing can be dropped, so retry it.
@@ -431,7 +431,7 @@ final class BackendIntegrationUITests: XCTestCase {
     }
 
     @MainActor
-    private func type(_ text: String, into field: XCUIElement) {
+    func type(_ text: String, into field: XCUIElement) {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         // A tap that lands while the keyboard is switching layouts may not take focus, so retry.
         let focused = NSPredicate(format: "hasKeyboardFocus == true")
@@ -447,7 +447,7 @@ final class BackendIntegrationUITests: XCTestCase {
     /// The keyboard can cover the main button, so dismiss it with Return first.
     /// Return also submits the form; the app ignores the second submit while one is running.
     @MainActor
-    private func submit(_ app: XCUIApplication) {
+    func submit(_ app: XCUIApplication) {
         let button = app.buttons["auth.submit"]
         if app.keyboards.firstMatch.exists && !button.isHittable {
             app.typeText("\n")
@@ -458,7 +458,7 @@ final class BackendIntegrationUITests: XCTestCase {
 
     /// Signed in = the login screen is gone and the app's navigation (tab bar or sidebar) is showing.
     @MainActor
-    private func waitForSignedIn(_ app: XCUIApplication) throws {
+    func waitForSignedIn(_ app: XCUIApplication) throws {
         let unreachable = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", "Can't reach")).firstMatch
         let deadline = Date().addingTimeInterval(40)
@@ -476,12 +476,12 @@ final class BackendIntegrationUITests: XCTestCase {
 
     /// Sidebar row (iPad); its accessibility label also includes the SF Symbol's name.
     @MainActor
-    private func sidebarSettingsButton(_ app: XCUIApplication) -> XCUIElement {
+    func sidebarSettingsButton(_ app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Settings")).firstMatch
     }
 
     @MainActor
-    private func openSettings(_ app: XCUIApplication) {
+    func openSettings(_ app: XCUIApplication) {
         let weeklySummary = app.switches["Weekly summary"]
         // Retried because a tap can be dropped while the tab bar is still animating in,
         // or swallowed by the system's "Save Password?" sheet.
@@ -507,7 +507,7 @@ final class BackendIntegrationUITests: XCTestCase {
     }
 
     @MainActor
-    private func signOut(_ app: XCUIApplication) {
+    func signOut(_ app: XCUIApplication) {
         let signOutButton = app.buttons["Sign out"]
         XCTAssertTrue(signOutButton.waitForExistence(timeout: 5))
         for _ in 0..<3 {
@@ -519,7 +519,7 @@ final class BackendIntegrationUITests: XCTestCase {
     }
 
     @MainActor
-    private func scrollUntilHittable(_ element: XCUIElement, in app: XCUIApplication) {
+    func scrollUntilHittable(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<6 where !element.isHittable {
             if !dismissSavePasswordPrompt() { app.swipeUp() }
         }
@@ -530,16 +530,24 @@ final class BackendIntegrationUITests: XCTestCase {
     /// The launch argument above normally prevents it; this is the safety net.
     @MainActor
     @discardableResult
-    private func dismissSavePasswordPrompt(timeout: TimeInterval = 0) -> Bool {
-        let notNow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]
-        guard timeout > 0 ? notNow.waitForExistence(timeout: timeout) : notNow.exists else { return false }
+    func dismissSavePasswordPrompt(timeout: TimeInterval = 0) -> Bool {
+        // Usually over SpringBoard, but it can also be hosted inside the app's own window.
+        let candidates = [XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"],
+                          XCUIApplication().buttons["Not Now"]]
+        if timeout > 0 {
+            let deadline = Date().addingTimeInterval(timeout)
+            while Date() < deadline, !candidates.contains(where: \.exists) {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            }
+        }
+        guard let notNow = candidates.first(where: \.exists) else { return false }
         notNow.tap()
         return true
     }
 
     /// The Keychain survives reinstalls on the simulator, so a previous run may still be signed in.
     @MainActor
-    private func signOutIfNeeded(_ app: XCUIApplication) {
+    func signOutIfNeeded(_ app: XCUIApplication) {
         if app.buttons["auth.submit"].waitForExistence(timeout: 5) { return }
         if app.buttons["Sign Out"].exists {
             app.buttons["Sign Out"].tap()   // "Can't connect" screen

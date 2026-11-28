@@ -58,6 +58,54 @@ enum Money {
     }
 }
 
+/// Custom split autofill: amounts the user typed stay fixed, and whatever is left of the total
+/// is shared as evenly as cents allow between everyone whose field is still empty.
+/// $100 between 4 people with $30 typed for one gives the other three $23.34, $23.33, $23.33.
+enum SplitAutofill {
+    /// Typing 0 leaves that person out of the split instead of giving them a share.
+    static func isZero(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard !trimmed.isEmpty, trimmed.allSatisfy({ $0 == "0" || $0 == "." }), trimmed.contains("0") else { return false }
+        return true
+    }
+
+    /// Cents typed so far; unfinished or invalid text counts as nothing until it parses.
+    static func typedCents(_ typed: [Int64: String]) -> Int64 {
+        typed.values.reduce(0) { $0 + (Money.cents(from: $1) ?? 0) }
+    }
+
+    /// The share for each member with an empty field. Zero when nothing is left to share.
+    static func autoShares(totalCents: Int64?, memberIds: [Int64], typed: [Int64: String]) -> [Int64: Int64] {
+        let open = memberIds.filter { (typed[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+        var shares = Dictionary(uniqueKeysWithValues: open.map { ($0, Int64(0)) })
+        guard let totalCents, !open.isEmpty else { return shares }
+        let remaining = totalCents - typedCents(typed)
+        guard remaining > 0 else { return shares }
+        let count = Int64(open.count)
+        for (index, id) in open.enumerated() {
+            shares[id] = remaining / count + (Int64(index) < remaining % count ? 1 : 0)
+        }
+        return shares
+    }
+}
+
+/// Wording for the group's Payment History rows (story #21).
+enum SettlementText {
+    /// "You paid Bea", "Bea paid you" or "Bea paid Cam".
+    static func title(_ settlement: APISettlementHistoryItem, userId: Int64?) -> String {
+        if settlement.fromUserId == userId { return "You paid \(settlement.toName)" }
+        if settlement.toUserId == userId { return "\(settlement.fromName) paid you" }
+        return "\(settlement.fromName) paid \(settlement.toName)"
+    }
+
+    /// "Nov 27, 2026 · Proof attached".
+    static func subtitle(_ settlement: APISettlementHistoryItem) -> String {
+        let date = settlement.createdAt.backendDate?.formatted(date: .abbreviated, time: .omitted)
+        let proof = settlement.hasProof ? "Proof attached" : "No proof"
+        return [date, proof].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
 extension String {
     /// The backend's UTC timestamps, e.g. "2026-10-27T12:00:00Z".
     var backendDate: Date? {

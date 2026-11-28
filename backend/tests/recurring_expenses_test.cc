@@ -265,6 +265,21 @@ int main(int argc, char **argv)
                     leap_year["id"].asInt64())[0]["date"].as<std::string>() == "2028-02-29",
                 "yearly leap-day occurrence was not posted");
 
+        // A first due date of yesterday (UTC) is the student's today behind UTC, so it posts;
+        // anything older is not backfilled.
+        const moneymate::RecurringExpenseService evening("2026-11-28");
+        const auto local_today = evening.create(1, bill("Toronto evening", "monthly", "2026-11-27"));
+        const auto local_today_posts = database.client()->execSqlSync(
+            "SELECT date FROM user_expenses WHERE source_recurring_expense_id = ?", local_today["id"].asInt64());
+        require(local_today_posts.size() == 1 && local_today_posts[0]["date"].as<std::string>() == "2026-11-27",
+                "a bill dated the student's local today did not post behind UTC");
+        require(local_today["next_due_date"].asString() == "2026-12-27", "next due date after the grace post");
+        const auto older = evening.create(1, bill("Two days ago", "monthly", "2026-11-26"));
+        require(database.client()->execSqlSync(
+                    "SELECT id FROM user_expenses WHERE source_recurring_expense_id = ?",
+                    older["id"].asInt64()).empty(),
+                "an older start date was backfilled");
+
         // The database enforces its own rules too.
         bool rejected = false;
         try

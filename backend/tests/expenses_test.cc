@@ -1,3 +1,4 @@
+#include "moneymate/BalanceService.h"
 #include "moneymate/Database.h"
 #include "moneymate/Errors.h"
 #include "moneymate/ExpenseRepository.h"
@@ -190,10 +191,6 @@ int main(int argc, char **argv)
         non_member_participant.splits[0].user_id = 4;
         expectError([&] { moneymate::ExpenseService().create(1, group.id, non_member_participant); },
                     drogon::k422UnprocessableEntity, "participant_not_group_member");
-        auto payer_mismatch = uneven;
-        payer_mismatch.paid_by_user_id = 2;
-        expectError([&] { moneymate::ExpenseService().create(1, group.id, payer_mismatch); },
-                    drogon::k422UnprocessableEntity, "payer_mismatch");
         expectError([&] { moneymate::ExpenseService().list(4, group.id, 1, 50); },
                     drogon::k403Forbidden, "not_group_member");
 
@@ -234,6 +231,71 @@ int main(int argc, char **argv)
         edited_with_outsider.splits[0].user_id = 4;
         expectError([&] { moneymate::ExpenseService().update(1, group.id, expense_id, edited_with_outsider); },
                     drogon::k422UnprocessableEntity, "participant_not_group_member");
+
+        // A non-owner records another member's payment; neither role dictates the shares.
+        const auto delegated_group = groups.create("Recorded by a friend", 1);
+        groups.addMember(delegated_group.id, 2);
+        groups.addMember(delegated_group.id, 3);
+        groups.addMember(delegated_group.id, 4);
+        require(groups.leave(delegated_group.id, 4).outcome == moneymate::LeaveOutcome::Left,
+                "test member could not leave");
+        const moneymate::ExpenseCreateInput delegated{
+            "Friend's dinner", "", 101, 3, {{1, 34}, {2, 34}, {3, 33}}};
+        const auto recorded = moneymate::ExpenseService().create(2, delegated_group.id, delegated);
+        const auto recorded_id = recorded["id"].asInt64();
+        require(recorded["paid_by_user_id"].asInt64() == 3, "requester replaced the selected payer");
+        require(*moneymate::ExpenseRepository().findPayer(delegated_group.id, recorded_id) == 3,
+                "selected payer was not persisted");
+        const moneymate::ExpenseCreateInput excluded{
+            "Covered for someone else", "", 60, 3, {{1, 60}}};
+        moneymate::ExpenseService().create(2, delegated_group.id, excluded);
+        const auto delegated_balances = moneymate::BalanceService().list(2, delegated_group.id);
+        for (const auto &item : delegated_balances["items"])
+        {
+            const auto id = item["user_id"].asInt64();
+            const auto expected = id == 1 ? -94 : (id == 2 ? -34 : 128);
+            require(item["net_cents"].asInt64() == expected, "delegated payment balance is wrong");
+            require(item["paid_cents"].asInt64() == (id == 3 ? 161 : 0),
+                    "payment was credited to the requester");
+        }
+        const auto plan = moneymate::BalanceService().suggestedSettlements(2, delegated_group.id);
+        require(plan["items"].size() == 2, "unexpected delegated settlement count");
+        require(plan["items"][0]["from_user_id"].asInt64() == 1 &&
+                    plan["items"][0]["to_user_id"].asInt64() == 3 &&
+                    plan["items"][0]["amount_cents"].asInt64() == 94 &&
+                    plan["items"][1]["from_user_id"].asInt64() == 2 &&
+                    plan["items"][1]["to_user_id"].asInt64() == 3 &&
+                    plan["items"][1]["amount_cents"].asInt64() == 34,
+                "settlement suggestions did not credit the selected payer");
+        const auto personal = database.client()->execSqlSync(
+            "SELECT user_id, amount_cents FROM user_expenses "
+            "WHERE source_group_expense_id = ? ORDER BY user_id", recorded_id);
+        require(personal.size() == 3 && personal[0]["amount_cents"].as<int>() == 34 &&
+                    personal[1]["amount_cents"].as<int>() == 34 &&
+                    personal[2]["amount_cents"].as<int>() == 33,
+                "personal spending did not follow the shares");
+        expectError([&] { moneymate::ExpenseService().create(4, delegated_group.id, delegated); },
+                    drogon::k403Forbidden, "not_group_member");
+        auto former_payer = delegated;
+        former_payer.paid_by_user_id = 4;
+        expectError([&] { moneymate::ExpenseService().create(2, delegated_group.id, former_payer); },
+                    drogon::k422UnprocessableEntity, "payer_not_group_member");
+        for (const auto requester : {1, 2})
+            expectError([&] { moneymate::ExpenseService().update(
+                requester, delegated_group.id, recorded_id, delegated); },
+                drogon::k403Forbidden, "not_expense_payer");
+        auto reassigned = delegated;
+        reassigned.paid_by_user_id = 2;
+        expectError([&] { moneymate::ExpenseService().update(
+            3, delegated_group.id, recorded_id, reassigned); },
+            drogon::k422UnprocessableEntity, "payer_mismatch");
+        auto corrected = delegated;
+        corrected.title = "Corrected by payer";
+        const auto corrected_json = moneymate::ExpenseService().update(
+            3, delegated_group.id, recorded_id, corrected);
+        require(corrected_json["title"].asString() == corrected.title &&
+                    corrected_json["paid_by_user_id"].asInt64() == 3,
+                "selected payer could not edit the recorded expense");
 
         database.client()->execSqlSync(
             "CREATE TRIGGER fail_second_split BEFORE INSERT ON expense_splits "

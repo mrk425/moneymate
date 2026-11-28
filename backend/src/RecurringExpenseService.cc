@@ -195,8 +195,13 @@ namespace moneymate
     Json::Value RecurringExpenseService::create(std::int64_t requester_user_id,
                                                 const RecurringExpenseInput &input) const
     {
+        // The app sends the student's local date, and the server's "today" is UTC. Behind UTC
+        // (Toronto in the evening) the student's today is already yesterday here, so a first due
+        // date of yesterday still posts. Older dates are not backfilled.
+        const auto yesterday = previousDate(today_);
+        const auto first_posted_day = input.start_date == yesterday ? yesterday : today_;
         const auto created = RecurringExpenseRepository().create(
-            requester_user_id, input, previousDate(today_));
+            requester_user_id, input, previousDate(first_posted_day));
         postSchedule(created.id, today_);
         auto posted = created;
         posted.processed_through = today_;

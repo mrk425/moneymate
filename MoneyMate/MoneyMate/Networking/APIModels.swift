@@ -48,6 +48,8 @@ struct UserPreferences: Codable, Equatable {
     var currency = "USD"
     var monthStartDay = 1
     var budgetAlerts = true
+    /// Savings goal alerts at 80% and 100% (story #13); missing means on.
+    var goalAlerts = true
     var weeklySummary = false
     var billReminders = true
     var faceIDLock = false
@@ -56,6 +58,7 @@ struct UserPreferences: Codable, Equatable {
         case currency
         case monthStartDay = "month_start_day"
         case budgetAlerts = "budget_alerts"
+        case goalAlerts = "goal_alerts"
         case weeklySummary = "weekly_summary"
         case billReminders = "bill_reminders"
         case faceIDLock = "face_id_lock"
@@ -70,6 +73,7 @@ struct UserPreferences: Codable, Equatable {
         let day = (try? container.decodeIfPresent(Int.self, forKey: .monthStartDay)) ?? defaults.monthStartDay
         monthStartDay = Self.monthStartDays.contains(day) ? day : defaults.monthStartDay
         budgetAlerts = (try? container.decodeIfPresent(Bool.self, forKey: .budgetAlerts)) ?? defaults.budgetAlerts
+        goalAlerts = (try? container.decodeIfPresent(Bool.self, forKey: .goalAlerts)) ?? defaults.goalAlerts
         weeklySummary = (try? container.decodeIfPresent(Bool.self, forKey: .weeklySummary)) ?? defaults.weeklySummary
         billReminders = (try? container.decodeIfPresent(Bool.self, forKey: .billReminders)) ?? defaults.billReminders
         faceIDLock = (try? container.decodeIfPresent(Bool.self, forKey: .faceIDLock)) ?? defaults.faceIDLock
@@ -156,6 +160,8 @@ struct APIPersonalExpense: Decodable, Identifiable, Equatable {
     /// Where the entry came from: "personal", "recurring", "group_share" or
     /// "group_settlement". Optional so a server that doesn't send it still decodes.
     var sourceType: String? = nil
+    /// The budget this entry is explicitly counted in, if any.
+    var budgetId: Int64? = nil
 
     var isIncome: Bool { type == EntryType.income.rawValue }
 
@@ -173,6 +179,182 @@ struct APIPersonalExpense: Decodable, Identifiable, Equatable {
         case amountCents = "amount_cents"
         case createdAt = "created_at"
         case sourceType = "source_type"
+        case budgetId = "budget_id"
+    }
+}
+
+// MARK: - Budgets
+// Mirrors BudgetService.cc; see backend/docs/budgets-api.md and reports-api.md.
+
+/// "weekly" (Monday to Sunday, UTC) or "monthly".
+enum BudgetFrequency: String, CaseIterable, Identifiable, Codable {
+    case weekly, monthly
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+
+    init(serverName: String) {
+        self = BudgetFrequency(rawValue: serverName) ?? .monthly
+    }
+}
+
+struct APIBudget: Decodable, Identifiable, Equatable {
+    struct Category: Codable, Equatable {
+        let category: String
+        let plannedAmountCents: Int64
+
+        enum CodingKeys: String, CodingKey {
+            case category
+            case plannedAmountCents = "planned_amount_cents"
+        }
+    }
+
+    let id: Int64
+    let name: String
+    let frequency: String
+    let categories: [Category]
+
+    var budgetFrequency: BudgetFrequency { BudgetFrequency(serverName: frequency) }
+    var plannedCents: Int64 { categories.reduce(0) { $0 + $1.plannedAmountCents } }
+}
+
+/// Body for creating or replacing a budget. Must contain `other`; categories can't repeat.
+struct BudgetRequest: Encodable, Equatable {
+    let name: String
+    let frequency: String
+    let categories: [APIBudget.Category]
+}
+
+// MARK: - Spending by category
+
+/// GET /api/v1/spending/by-category?from=&to=. See backend/docs/spending-by-category-api.md.
+struct APICategorySpending: Decodable, Equatable {
+    struct Item: Decodable, Equatable {
+        let category: String
+        let amountCents: Int64
+        /// Share of `totalCents`, one decimal place (e.g. 52.6).
+        let percent: Double
+        let entryCount: Int
+
+        enum CodingKeys: String, CodingKey {
+            case category, percent
+            case amountCents = "amount_cents"
+            case entryCount = "entry_count"
+        }
+    }
+
+    let from: String
+    let to: String
+    let totalCents: Int64
+    let entryCount: Int
+    /// Largest first; only categories with spending in the range.
+    let categories: [Item]
+
+    enum CodingKeys: String, CodingKey {
+        case from, to, categories
+        case totalCents = "total_cents"
+        case entryCount = "entry_count"
+    }
+}
+
+// MARK: - Savings goals
+// Mirrors SavingsGoalService.cc; see backend/docs/savings-goals-api.md.
+
+struct APISavingsGoal: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let name: String
+    let targetAmountCents: Int64
+    /// "YYYY-MM-DD".
+    let targetDate: String
+    let createdAt: String
+    let savedCents: Int64
+    let remainingCents: Int64
+    /// Whole percent, rounded down; may exceed 100.
+    let percentComplete: Int
+    let isComplete: Bool
+    let contributionCount: Int
+    let daysLeft: Int
+    let weeklyNeededCents: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case targetAmountCents = "target_amount_cents"
+        case targetDate = "target_date"
+        case createdAt = "created_at"
+        case savedCents = "saved_cents"
+        case remainingCents = "remaining_cents"
+        case percentComplete = "percent_complete"
+        case isComplete = "is_complete"
+        case contributionCount = "contribution_count"
+        case daysLeft = "days_left"
+        case weeklyNeededCents = "weekly_needed_cents"
+    }
+}
+
+/// Body for creating or replacing a goal. A new goal's date must be today or later (UTC).
+struct SavingsGoalRequest: Encodable, Equatable {
+    let name: String
+    let targetAmountCents: Int64
+    let targetDate: String
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case targetAmountCents = "target_amount_cents"
+        case targetDate = "target_date"
+    }
+}
+
+/// Money put toward a goal (story #13). See backend/docs/goal-contributions-api.md.
+struct APIGoalContribution: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let goalId: Int64
+    let amountCents: Int64
+    /// "YYYY-MM-DD", today or earlier (UTC).
+    let date: String
+    let note: String?
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, date, note
+        case goalId = "goal_id"
+        case amountCents = "amount_cents"
+        case createdAt = "created_at"
+    }
+}
+
+/// Body for adding a contribution; `note` is omitted when nil.
+struct GoalContributionRequest: Encodable, Equatable {
+    let amountCents: Int64
+    let date: String
+    var note: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case date, note
+        case amountCents = "amount_cents"
+    }
+}
+
+/// POST /savings-goals/{id}/contributions answers with both, so progress updates at once.
+struct APIContributionResult: Decodable {
+    let contribution: APIGoalContribution
+    let goal: APISavingsGoal
+}
+
+// MARK: - Notifications
+
+/// A budget or goal alert from GET /api/v1/notifications (stories #9 and #13).
+struct APINotification: Decodable, Identifiable, Equatable {
+    let id: Int64
+    /// e.g. "budget_80_percent", "budget_100_percent", "goal_80_percent", "goal_100_percent".
+    let type: String
+    let message: String
+    let isRead: Bool
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, message
+        case isRead = "is_read"
+        case createdAt = "created_at"
     }
 }
 
@@ -183,10 +365,13 @@ struct PersonalExpenseRequest: Encodable, Equatable {
     let amountCents: Int64
     let date: String
     var type: String = EntryType.expense.rawValue
+    /// Omitted when nil, which leaves the entry unbudgeted. Income can't be budgeted.
+    var budgetId: Int64? = nil
 
     enum CodingKeys: String, CodingKey {
         case title, category, date, type
         case amountCents = "amount_cents"
+        case budgetId = "budget_id"
     }
 }
 
@@ -248,11 +433,16 @@ struct APIBudgetReport: Decodable, Equatable {
     let budgetName: String
     let categories: [Line]
     let totals: Line
+    /// Set only by the weekly report route.
+    var weekStart: String? = nil
+    var weekEnd: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case period, categories, totals
         case budgetId = "budget_id"
         case budgetName = "budget_name"
+        case weekStart = "week_start"
+        case weekEnd = "week_end"
     }
 }
 
@@ -466,6 +656,8 @@ struct APISettlement: Decodable {
     let toUserId: Int64
     let amountCents: Int64
     let createdAt: String
+    /// Missing on servers from before story #21.
+    var hasProof: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -474,6 +666,61 @@ struct APISettlement: Decodable {
         case toUserId = "to_user_id"
         case amountCents = "amount_cents"
         case createdAt = "created_at"
+        case hasProof = "has_proof"
+    }
+}
+
+/// One payment in GET /api/v1/groups/{id}/settlements (story #21), newest first.
+struct APISettlementHistoryItem: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let groupId: Int64
+    let fromUserId: Int64
+    let fromName: String
+    let fromUsername: String
+    let toUserId: Int64
+    let toName: String
+    let toUsername: String
+    let amountCents: Int64
+    let createdAt: String
+    let hasProof: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case groupId = "group_id"
+        case fromUserId = "from_user_id"
+        case fromName = "from_name"
+        case fromUsername = "from_username"
+        case toUserId = "to_user_id"
+        case toName = "to_name"
+        case toUsername = "to_username"
+        case amountCents = "amount_cents"
+        case createdAt = "created_at"
+        case hasProof = "has_proof"
+    }
+}
+
+struct APISettlementHistory: Decodable {
+    let groupId: Int64
+    let items: [APISettlementHistoryItem]
+
+    enum CodingKeys: String, CodingKey {
+        case items
+        case groupId = "group_id"
+    }
+}
+
+/// POST /api/v1/groups/{id}/settlements/{settlement_id}/proof.
+struct APISettlementProof: Decodable {
+    let groupId: Int64
+    let settlementId: Int64
+    let contentType: String
+    let sizeBytes: Int
+
+    enum CodingKeys: String, CodingKey {
+        case groupId = "group_id"
+        case settlementId = "settlement_id"
+        case contentType = "content_type"
+        case sizeBytes = "size_bytes"
     }
 }
 

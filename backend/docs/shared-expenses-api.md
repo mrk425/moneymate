@@ -16,11 +16,14 @@ All group routes require `Authorization: Bearer <token>` and are protected by
 | POST | `/api/v1/groups/{group_id}/members` | Group owner | 201 |
 | DELETE | `/api/v1/groups/{group_id}/members/me` | Group member (leaves the group) | 200 |
 | GET | `/api/v1/groups/{group_id}/expenses` | Group member | 200 |
-| POST | `/api/v1/groups/{group_id}/expenses` | Group member who is the payer | 201 |
+| POST | `/api/v1/groups/{group_id}/expenses` | Any group member | 201 |
 | PUT | `/api/v1/groups/{group_id}/expenses/{expense_id}` | Group member who paid the expense | 200 |
 | GET | `/api/v1/groups/{group_id}/balances` | Group member | 200 |
 | GET | `/api/v1/groups/{group_id}/balances/suggested-settlements` | Group member | 200 |
 | POST | `/api/v1/groups/{group_id}/settlements` | Group member who is the sender | 201 |
+| GET | `/api/v1/groups/{group_id}/settlements` | Group member | 200 |
+| POST | `/api/v1/groups/{group_id}/settlements/{settlement_id}/proof` | Group member who sent the settlement | 201 |
+| GET | `/api/v1/groups/{group_id}/settlements/{settlement_id}/proof` | Group member | 200 |
 | POST | `/api/v1/groups/{group_id}/expenses/{expense_id}/receipt` | Group member | 201 |
 | GET | `/api/v1/groups/{group_id}/expenses/{expense_id}/receipt` | Group member | 200 |
 
@@ -202,8 +205,8 @@ Records that `from_user_id` paid `to_user_id`. The requester must be the sender.
 A settlement raises the sender's balance and lowers the recipient's balance by `amount_cents`.
 Overpaying is allowed and simply flips the balance direction.
 
-Settlements are **immutable**. There are no edit or delete routes, and a settlement
-never modifies expense or split rows. New settlements are transfers only: they do not add
+Settlements are **immutable**. There are no edit or delete routes (only a proof file can be
+attached later, see below), and a settlement never modifies expense or split rows. New settlements are transfers only: they do not add
 personal spending or change budget progress. Older settlement-derived personal expenses remain
 in history. The optional `category` and `budget_id` fields are accepted for older clients but
 have no effect on new settlements.
@@ -231,7 +234,8 @@ The first three fields are required. `category` and `budget_id` are legacy optio
   "from_user_id": 2,
   "to_user_id": 1,
   "amount_cents": 33,
-  "created_at": "2026-10-27T12:00:00Z"
+  "created_at": "2026-10-27T12:00:00Z",
+  "has_proof": false
 }
 ```
 
@@ -249,13 +253,84 @@ The first three fields are required. `category` and `budget_id` are legacy optio
 | 422 | `to_user_not_group_member` | Recipient is not in the group |
 | 422 | `sender_mismatch` | Requester is not `from_user_id` |
 
+## GET /api/v1/groups/{group_id}/settlements
+
+The group's settlement history (story #21), newest first. Not paginated. Settlements with members
+who have since left the group are still listed.
+
+**200 OK**
+
+```json
+{
+  "group_id": 7,
+  "items": [
+    {
+      "id": 1,
+      "group_id": 7,
+      "from_user_id": 2,
+      "from_name": "Alice",
+      "from_username": "alice",
+      "to_user_id": 1,
+      "to_name": "Owner",
+      "to_username": "owner",
+      "amount_cents": 33,
+      "created_at": "2026-10-27T12:00:00Z",
+      "has_proof": true
+    }
+  ]
+}
+```
+
+## POST /api/v1/groups/{group_id}/settlements/{settlement_id}/proof
+
+Attaches proof of payment (for example an e-transfer screenshot) to a settlement. Only the
+person who paid (`from_user_id`) may upload it. Uploading again replaces the previous file.
+The amount and people never change. The file rules, storage and error codes are the same as for
+receipts below: one `file` part, JPEG, PNG or PDF, at most 5 MB, with a matching extension and
+file signature.
+
+**201 Created**
+
+```json
+{ "group_id": 7, "settlement_id": 1, "content_type": "image/png", "size_bytes": 48213 }
+```
+
+## GET /api/v1/groups/{group_id}/settlements/{settlement_id}/proof
+
+Downloads the proof for any group member, with the same safe headers as receipts. The file is
+named `settlement-{id}-proof.{jpg|png|pdf}`.
+
+| Status | Code | When |
+|---:|---|---|
+| 404 | `settlement_not_found` | No such settlement in this group |
+| 404 | `proof_not_found` | The settlement has no proof (`GET`) |
+| 422 | `sender_mismatch` | Requester did not send the settlement (`POST`) |
+| 409 | `proof_conflict` | Another upload replaced the proof at the same time (`POST`) |
+
+`tests/settlement_proof_integration.py` covers these routes.
+
+# Adding Expenses
+
+## POST /api/v1/groups/{group_id}/expenses
+
+Any current member may record an expense paid in full by any current group member using
+`paid_by_user_id`. The payer need not be the requester or have a share in the split. The
+requester may also be excluded. Saving takes effect immediately, without payer approval.
+Equal/custom shares determine each participant's personal expense and how much they owe;
+the selected payer receives credit for the full payment.
+
+The existing request and response shapes are unchanged. Non-member requesters receive
+`403 not_group_member`; a non-member payer receives `422 payer_not_group_member`, and a
+non-member split participant receives `422 participant_not_group_member`.
+
 # Editing Expenses
 
 ## PUT /api/v1/groups/{group_id}/expenses/{expense_id}
 
 Replaces an expense's title, description, amount, and splits. The body is exactly the same as
-`POST /api/v1/groups/{group_id}/expenses`, and it is checked by the same rules. Only the member
-who paid can edit, and `paid_by_user_id` must stay the requester. The receipt and `created_at`
+`POST /api/v1/groups/{group_id}/expenses`, with an additional payer restriction: only the saved
+payer can edit, even when another member entered the expense. `paid_by_user_id` must remain
+the saved payer (and therefore the requester); it cannot be reassigned. The receipt and `created_at`
 do not change. Omitted `category` keeps the previous category. Balances and tracked personal
 shares reflect edits immediately. A member's personal category override is preserved.
 

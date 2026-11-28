@@ -216,7 +216,9 @@ def run(server):
             assert status == 201, (status, created)
             assert set(created) == {
                 "id", "group_id", "from_user_id", "to_user_id", "amount_cents", "created_at",
+                "has_proof",
             }, created
+            assert created["has_proof"] is False
             assert created["group_id"] == group["id"]
             assert created["from_user_id"] == alpha_id and created["to_user_id"] == payer_id
             assert created["amount_cents"] == 33

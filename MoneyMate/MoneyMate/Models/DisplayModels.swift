@@ -89,33 +89,7 @@ struct TransactionsSummary {
     var hasGroupShare: Bool { groupShareExpenses > 0 }
 }
 
-// MARK: - Budgets
-
-struct BudgetOverview {
-    let monthTitle: String
-    let spent: Decimal
-    let limit: Decimal
-    /// 0...1 (can exceed 1 when over budget).
-    let progress: Double
-    let remaining: Decimal
-    /// Change vs last month as a fraction (0.05 = 5%).
-    let changeVsLastMonth: Double
-}
-
-struct CategoryBudget: Identifiable {
-    let id = UUID()
-    let category: TransactionCategory
-    let spent: Decimal
-    let limit: Decimal
-    let progress: Double
-}
-
-struct SpendingTrendPoint: Identifiable {
-    let id = UUID()
-    let month: String
-    let spending: Double
-    let budget: Double
-}
+// MARK: - Insights
 
 struct CategoryInsight: Identifiable {
     let id = UUID()
@@ -123,45 +97,4 @@ struct CategoryInsight: Identifiable {
     let headline: String
     let detail: String
     let isPositive: Bool
-}
-
-// MARK: - Placeholder data
-
-/// Placeholder data for the Budgets screen only. There is no budgets API yet
-/// (the `budgets` tables exist but nothing exposes them over HTTP), so these
-/// values stand in until one lands. The Dashboard no longer uses any of this:
-/// it reads GET /api/v1/dashboard and derives the rest in DashboardAnalytics.
-enum SampleData {
-    static let budgetOverview = BudgetOverview(
-        monthTitle: "September 2026",
-        spent: 2_352,
-        limit: 4_000,
-        progress: 0.59,
-        remaining: 1_648,
-        changeVsLastMonth: -0.05
-    )
-
-    static let categoryBudgets: [CategoryBudget] = [
-        CategoryBudget(category: .housing, spent: 1_500, limit: 1_500, progress: 1.0),
-        CategoryBudget(category: .groceries, spent: 310.54, limit: 400, progress: 0.78),
-        CategoryBudget(category: .dining, spent: 168.32, limit: 200, progress: 0.84),
-        CategoryBudget(category: .transportation, spent: 118.20, limit: 200, progress: 0.59),
-        CategoryBudget(category: .entertainment, spent: 59.99, limit: 150, progress: 0.40),
-        CategoryBudget(category: .other, spent: 194.95, limit: 300, progress: 0.65),
-    ]
-
-    static let spendingTrend: [SpendingTrendPoint] = [
-        SpendingTrendPoint(month: "Apr", spending: 2_900, budget: 3_400),
-        SpendingTrendPoint(month: "May", spending: 3_300, budget: 3_600),
-        SpendingTrendPoint(month: "Jun", spending: 2_900, budget: 4_000),
-        SpendingTrendPoint(month: "Jul", spending: 3_400, budget: 4_000),
-        SpendingTrendPoint(month: "Aug", spending: 3_000, budget: 3_600),
-        SpendingTrendPoint(month: "Sep", spending: 2_352, budget: 4_000),
-    ]
-
-    static let categoryInsights: [CategoryInsight] = [
-        CategoryInsight(category: .groceries, headline: "8%", detail: "Grocery spending decreased vs last month", isPositive: true),
-        CategoryInsight(category: .dining, headline: "34%", detail: "Dining spending increased vs last month", isPositive: false),
-        CategoryInsight(category: .transportation, headline: "6%", detail: "Transport spending decreased vs last month", isPositive: true),
-    ]
 }
