@@ -5,7 +5,9 @@ re-entered every period. Every route needs a bearer token, and users only ever s
 their own. Someone else's recurring expense is reported as `recurring_expense_not_found`.
 
 Each due date creates a personal expense with `source_type: "recurring"`, dated on that UTC
-day. New schedules post today's occurrence immediately if due today. The server processes
+day. New schedules post today's occurrence immediately if due today. A first due date of
+yesterday (UTC) also posts at creation, because that is still "today" for students behind UTC
+(for example Toronto in the evening); older start dates are not backfilled. The server processes
 due schedules at startup and every minute, catching up on dates missed while it was offline.
 Dates before a schedule was created or before this feature was enabled are not backfilled.
 Each occurrence counts in personal spending and every matching weekly or monthly category

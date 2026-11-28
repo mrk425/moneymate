@@ -191,15 +191,23 @@ extension BackendIntegrationUITests {
         let bell = app.buttons["notifications.bell"]
         XCTAssertTrue(bell.waitForExistence(timeout: 15))
         XCTAssertTrue(waitForLabel(bell, "Notifications, 1 unread"), "Unread count on the bell")
-        bell.tap()
+        // A tap can be swallowed by the system's late "Save Password?" sheet, so retry it.
+        let list = app.navigationBars["Notifications"]
+        for _ in 0..<4 where !list.exists {
+            dismissSavePasswordPrompt(timeout: 1)
+            if bell.isHittable { bell.tap() }
+            _ = list.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(list.exists, "The notifications list did not open")
 
-        let alert = element(containing: "Budget at 80%", in: app)
+        let alert = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "notification.")).firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
-        XCTAssertTrue(element(containing: "Unread", in: app).exists)
+        XCTAssertTrue(alert.label.hasPrefix("Budget at 80%"), alert.label)
+        XCTAssertTrue(alert.label.hasSuffix("Unread"), alert.label)
         alert.tap()
-        let unread = element(containing: "Unread", in: app)
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: unread)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "Tapping marks it read")
+        let read = XCTNSPredicateExpectation(predicate: NSPredicate(format: "NOT (label ENDSWITH %@)", "Unread"),
+                                             object: alert)
+        XCTAssertEqual(XCTWaiter().wait(for: [read], timeout: 10), .completed, "Tapping marks it read")
         app.navigationBars.buttons["Done"].tap()
         XCTAssertTrue(waitForLabel(bell, "Notifications"), "No unread alerts left")
     }
@@ -219,14 +227,21 @@ extension BackendIntegrationUITests {
         XCTAssertTrue(card.waitForExistence(timeout: 15))
         card.tap()
 
-        XCTAssertTrue(element(containing: "Nothing saved toward this goal yet", in: app).waitForExistence(timeout: 10))
-        type("80", into: app.textFields["goal.contribution.amount"])
+        // Form rows below the fold aren't created until scrolled to.
+        let amount = app.textFields["goal.contribution.amount"]
+        XCTAssertTrue(app.staticTexts["Still to save"].waitForExistence(timeout: 10))
+        scrollUntilHittable(amount, in: app)
+        type("80", into: amount)
         let add = app.buttons["Add Money"]
         scrollUntilHittable(add, in: app)
         add.tap()
 
-        XCTAssertTrue(element(containing: "$20.00 to go", in: app).waitForExistence(timeout: 15))
-        XCTAssertTrue(element(containing: "+$80.00", in: app).exists, "Contribution history")
+        // Progress at the top of the sheet updates straight from the server's answer.
+        let remaining = element(containing: "Still to save, $20.00", in: app)
+        XCTAssertTrue(remaining.waitForExistence(timeout: 15))
+        let history = element(containing: "+$80.00", in: app)
+        scrollUntilHittable(history, in: app)
+        XCTAssertTrue(history.exists, "Contribution history")
         app.navigationBars.buttons["Cancel"].tap()
         XCTAssertTrue(element(containing: "80%", in: app).waitForExistence(timeout: 15), "Card shows the new progress")
     }
@@ -309,10 +324,11 @@ extension BackendIntegrationUITests {
             if app.tabBars.firstMatch.exists {
                 let tab = app.tabBars.buttons[title]
                 let moreRow = app.cells.staticTexts[title]
+                // Something on top (the late "Save Password?" sheet) makes rows unhittable.
                 if tab.exists {
-                    tab.tap()
+                    if tab.isHittable { tab.tap() } else { dismissSavePasswordPrompt(timeout: 2) }
                 } else if moreRow.exists {
-                    moreRow.tap()
+                    if moreRow.isHittable { moreRow.tap() } else { dismissSavePasswordPrompt(timeout: 2) }
                 } else {
                     app.tabBars.buttons["More"].tap()
                 }
