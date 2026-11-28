@@ -16,7 +16,7 @@ All group routes require `Authorization: Bearer <token>` and are protected by
 | POST | `/api/v1/groups/{group_id}/members` | Group owner | 201 |
 | DELETE | `/api/v1/groups/{group_id}/members/me` | Group member (leaves the group) | 200 |
 | GET | `/api/v1/groups/{group_id}/expenses` | Group member | 200 |
-| POST | `/api/v1/groups/{group_id}/expenses` | Group member who is the payer | 201 |
+| POST | `/api/v1/groups/{group_id}/expenses` | Any group member | 201 |
 | PUT | `/api/v1/groups/{group_id}/expenses/{expense_id}` | Group member who paid the expense | 200 |
 | GET | `/api/v1/groups/{group_id}/balances` | Group member | 200 |
 | GET | `/api/v1/groups/{group_id}/balances/suggested-settlements` | Group member | 200 |
@@ -309,13 +309,28 @@ named `settlement-{id}-proof.{jpg|png|pdf}`.
 
 `tests/settlement_proof_integration.py` covers these routes.
 
+# Adding Expenses
+
+## POST /api/v1/groups/{group_id}/expenses
+
+Any current member may record an expense paid in full by any current group member using
+`paid_by_user_id`. The payer need not be the requester or have a share in the split. The
+requester may also be excluded. Saving takes effect immediately, without payer approval.
+Equal/custom shares determine each participant's personal expense and how much they owe;
+the selected payer receives credit for the full payment.
+
+The existing request and response shapes are unchanged. Non-member requesters receive
+`403 not_group_member`; a non-member payer receives `422 payer_not_group_member`, and a
+non-member split participant receives `422 participant_not_group_member`.
+
 # Editing Expenses
 
 ## PUT /api/v1/groups/{group_id}/expenses/{expense_id}
 
 Replaces an expense's title, description, amount, and splits. The body is exactly the same as
-`POST /api/v1/groups/{group_id}/expenses`, and it is checked by the same rules. Only the member
-who paid can edit, and `paid_by_user_id` must stay the requester. The receipt and `created_at`
+`POST /api/v1/groups/{group_id}/expenses`, with an additional payer restriction: only the saved
+payer can edit, even when another member entered the expense. `paid_by_user_id` must remain
+the saved payer (and therefore the requester); it cannot be reassigned. The receipt and `created_at`
 do not change. Omitted `category` keeps the previous category. Balances and tracked personal
 shares reflect edits immediately. A member's personal category override is preserved.
 

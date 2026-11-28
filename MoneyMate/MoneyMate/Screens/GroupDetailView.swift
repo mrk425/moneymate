@@ -6,7 +6,7 @@
 //  and the actions on them (add member, add expense, settle up with optional proof, receipts,
 //  rename, leave). The backend does all
 //  the calculating and enforces the rules; the screen only offers what's allowed:
-//  the owner adds members, you can only log what you paid, and you leave only when even.
+//  the owner adds members, any member can record who paid, and you leave only when even.
 //
 
 import PhotosUI
@@ -171,7 +171,7 @@ struct GroupDetailView: View {
                 RenameGroupSheet(groupId: group.id, currentName: name) { await load() }
             case .addExpense:
                 if let userId {
-                    AddExpenseSheet(groupId: group.id, payerId: userId, members: members) { await load() }
+                    AddExpenseSheet(groupId: group.id, currentUserId: userId, members: members) { await load() }
                 }
             case .settleUp(let recipientId):
                 if let userId {
@@ -185,7 +185,7 @@ struct GroupDetailView: View {
                                    onEdit: canEdit(expense) ? { self.sheet = .editExpense(expense) } : nil)
             case .editExpense(let expense):
                 if let userId {
-                    AddExpenseSheet(groupId: group.id, payerId: userId, members: members,
+                    AddExpenseSheet(groupId: group.id, currentUserId: userId, members: members,
                                     existing: expense) { await load() }
                 }
             case .settlement(let settlement):
@@ -560,12 +560,13 @@ private struct AddExpenseSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let groupId: Int64
-    let payerId: Int64
+    let currentUserId: Int64
     let members: [APIGroupMember]
     /// When set, the form edits this expense instead of adding a new one.
-    var existing: APIExpense? = nil
+    let existing: APIExpense?
     let onAdded: () async -> Void
 
+    @State private var paidByUserId: Int64
     @State private var didPrefill = false
     @State private var title = ""
     @State private var description = ""
@@ -576,6 +577,16 @@ private struct AddExpenseSheet: View {
     @State private var errorMessage: String?
     @State private var isSaving = false
 
+    init(groupId: Int64, currentUserId: Int64, members: [APIGroupMember],
+         existing: APIExpense? = nil, onAdded: @escaping () async -> Void) {
+        self.groupId = groupId
+        self.currentUserId = currentUserId
+        self.members = members
+        self.existing = existing
+        self.onAdded = onAdded
+        _paidByUserId = State(initialValue: existing?.paidByUserId ?? currentUserId)
+    }
+
     var body: some View {
         FormSheet(title: existing == nil ? "Add Expense" : "Edit Expense",
                   isSaving: isSaving, errorMessage: errorMessage) {
@@ -584,8 +595,20 @@ private struct AddExpenseSheet: View {
                 TextField("Amount", text: $amount)
                     .keyboardType(.decimalPad)
                 TextField("Description (optional)", text: $description)
-            } footer: {
-                Text("Paid by you.")
+                if existing == nil {
+                    Picker("Paid by", selection: $paidByUserId) {
+                        ForEach(members) { member in
+                            Text(payerLabel(member)).tag(member.id)
+                                .accessibilityIdentifier("expense.payer.\(member.id)")
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("expense.payer")
+                } else {
+                    LabeledContent("Paid by", value: members.first { $0.id == paidByUserId }
+                        .map(payerLabel) ?? "Member #\(paidByUserId)")
+                        .accessibilityIdentifier("expense.payer.readonly")
+                }
             }
 
             Section {
@@ -598,6 +621,7 @@ private struct AddExpenseSheet: View {
                     switch mode {
                     case .equal:
                         Toggle(label(member), isOn: includes(member))
+                            .accessibilityIdentifier("split.member.\(member.id)")
                     case .custom:
                         LabeledContent(label(member)) {
                             // An empty field shows (and gets) its share of what's left.
@@ -653,7 +677,11 @@ private struct AddExpenseSheet: View {
     }
 
     private func label(_ member: APIGroupMember) -> String {
-        member.id == payerId ? "You" : member.name
+        member.id == currentUserId ? "You" : member.name
+    }
+
+    private func payerLabel(_ member: APIGroupMember) -> String {
+        member.id == currentUserId ? "You" : "\(member.name) (@\(member.username))"
     }
 
     private func includes(_ member: APIGroupMember) -> Binding<Bool> {
@@ -760,7 +788,7 @@ private struct AddExpenseSheet: View {
                 title: trimmedTitle,
                 description: trimmedDescription.isEmpty ? nil : trimmedDescription,
                 amountCents: amountCents,
-                paidByUserId: payerId,
+                paidByUserId: paidByUserId,
                 splits: splits)
             if let existing {
                 try await session.updateExpense(groupId: groupId, expenseId: existing.id, expense: request)

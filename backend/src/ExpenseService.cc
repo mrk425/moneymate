@@ -40,10 +40,9 @@ namespace moneymate
             return value;
         }
 
-        // Shared by create and update: the payer and every split participant must be current
-        // members, and the requester must be the one paying.
-        void requireValidParticipants(std::int64_t requester_user_id,
-                                      std::int64_t group_id,
+        // Any member may record an expense paid by another member. The payer and every
+        // split participant must still be current members, independently of who records it.
+        void requireValidParticipants(std::int64_t group_id,
                                       const ExpenseCreateInput &input)
         {
             std::unordered_set<std::int64_t> member_ids;
@@ -62,11 +61,6 @@ namespace moneymate
                                       "Every split participant must be a member of the group");
                 }
             }
-            if (requester_user_id != input.paid_by_user_id)
-            {
-                throw DomainError(drogon::k422UnprocessableEntity, "payer_mismatch",
-                                  "The requester must be the expense payer");
-            }
         }
 
         DomainError expenseNotFound()
@@ -80,7 +74,7 @@ namespace moneymate
                                        const ExpenseCreateInput &input) const
     {
         GroupAuthorizationService().requireMember(group_id, requester_user_id);
-        requireValidParticipants(requester_user_id, group_id, input);
+        requireValidParticipants(group_id, input);
         const auto created = ExpenseRepository().create(group_id, input);
         LOG_INFO << "expense.created user_id=" << requester_user_id
                  << " group_id=" << group_id
@@ -111,7 +105,13 @@ namespace moneymate
             throw DomainError(drogon::k409Conflict, "expense_has_former_member",
                               "This expense includes someone who has left the group, so it can no longer be edited");
         }
-        requireValidParticipants(requester_user_id, group_id, input);
+        requireValidParticipants(group_id, input);
+        // Editing belongs to the saved payer, and cannot transfer that ownership.
+        if (input.paid_by_user_id != *payer)
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "payer_mismatch",
+                              "The expense payer cannot be changed");
+        }
         auto updated = ExpenseRepository().update(group_id, expense_id, input);
         // Empty only if the expense vanished or changed payer between the check and the write.
         if (!updated)
