@@ -1,6 +1,6 @@
 /*
-This file handles receipt HTTP requests: it parses the multipart upload into a plain
-ReceiptUpload, calls the storage service, and sends downloads with safe headers.
+This file handles receipt and settlement-proof HTTP requests: it parses the multipart upload
+into a plain ReceiptUpload, calls the storage service, and sends downloads with safe headers.
 */
 
 #include "moneymate/ReceiptController.h"
@@ -55,6 +55,19 @@ namespace moneymate
             return {file.getItemName(), file.getFileName(), contentTypeName(file.getContentType()),
                     file.fileContent()};
         }
+
+        drogon::HttpResponsePtr fileResponse(ReceiptDownload file)
+        {
+            auto response = drogon::HttpResponse::newHttpResponse();
+            response->setStatusCode(drogon::k200OK);
+            response->setContentTypeString(file.content_type);
+            response->setBody(std::move(file.content));
+            response->addHeader("Content-Disposition",
+                                "attachment; filename=\"" + file.download_name + "\"");
+            response->addHeader("X-Content-Type-Options", "nosniff");
+            response->addHeader("Cache-Control", "private, no-store");
+            return response;
+        }
     } // namespace
 
     void ReceiptController::upload(const drogon::HttpRequestPtr &request,
@@ -87,16 +100,51 @@ namespace moneymate
         try
         {
             ReceiptStorageService storage(ReceiptStorageService::configuredRoot());
-            auto receipt = storage.download(requesterId(request), group_id, expense_id);
-            auto response = drogon::HttpResponse::newHttpResponse();
-            response->setStatusCode(drogon::k200OK);
-            response->setContentTypeString(receipt.content_type);
-            response->setBody(std::move(receipt.content));
-            response->addHeader("Content-Disposition",
-                                "attachment; filename=\"" + receipt.download_name + "\"");
-            response->addHeader("X-Content-Type-Options", "nosniff");
-            response->addHeader("Cache-Control", "private, no-store");
-            callback(response);
+            callback(fileResponse(storage.download(requesterId(request), group_id, expense_id)));
+        }
+        catch (const DomainError &error)
+        {
+            callback(errorResponse(error));
+        }
+        catch (const std::exception &)
+        {
+            callback(internalErrorResponse());
+        }
+    }
+
+    void ReceiptController::uploadProof(const drogon::HttpRequestPtr &request,
+                                        std::function<void(const drogon::HttpResponsePtr &)> &&callback,
+                                        std::int64_t group_id,
+                                        std::int64_t settlement_id)
+    {
+        try
+        {
+            const auto file = singleFilePart(request);
+            ReceiptStorageService storage(ReceiptStorageService::configuredRoot());
+            callback(jsonResponse(
+                storage.uploadSettlementProof(requesterId(request), group_id, settlement_id, file),
+                drogon::k201Created));
+        }
+        catch (const DomainError &error)
+        {
+            callback(errorResponse(error));
+        }
+        catch (const std::exception &)
+        {
+            callback(internalErrorResponse());
+        }
+    }
+
+    void ReceiptController::downloadProof(const drogon::HttpRequestPtr &request,
+                                          std::function<void(const drogon::HttpResponsePtr &)> &&callback,
+                                          std::int64_t group_id,
+                                          std::int64_t settlement_id)
+    {
+        try
+        {
+            ReceiptStorageService storage(ReceiptStorageService::configuredRoot());
+            callback(fileResponse(
+                storage.downloadSettlementProof(requesterId(request), group_id, settlement_id)));
         }
         catch (const DomainError &error)
         {

@@ -171,6 +171,107 @@ extension BackendIntegrationUITests {
         XCTAssertEqual(shares, [owner.id: 3000, friends[0].id: 2334, friends[1].id: 2333, friends[2].id: 2333])
     }
 
+    /// Story #9: a budget crossing 80% shows on the Dashboard bell; opening it and tapping the
+    /// alert marks it read.
+    @MainActor
+    func testBudgetAlertShowsOnTheBellAndMarksRead() async throws {
+        let (email, password) = try await freshAccount("Alerts")
+        let account = try await apiLogIn(email: email, password: password)
+        let budget = try await api("POST", "/budgets",
+                                   ["name": "Food", "frequency": "monthly",
+                                    "categories": [["category": "dining", "planned_amount_cents": 1000],
+                                                   ["category": "other", "planned_amount_cents": 100000]]],
+                                   token: account.token)
+        let budgetId = try XCTUnwrap(budget["id"] as? Int)
+        _ = try await api("POST", "/personal-expenses",
+                          ["title": "Lunch", "category": "dining", "amount_cents": 900, "date": utcToday(),
+                           "budget_id": budgetId], token: account.token)
+
+        let app = launchSignedIn(email: email, password: password)
+        let bell = app.buttons["notifications.bell"]
+        XCTAssertTrue(bell.waitForExistence(timeout: 15))
+        XCTAssertTrue(waitForLabel(bell, "Notifications, 1 unread"), "Unread count on the bell")
+        bell.tap()
+
+        let alert = element(containing: "Budget at 80%", in: app)
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(containing: "Unread", in: app).exists)
+        alert.tap()
+        let unread = element(containing: "Unread", in: app)
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: unread)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "Tapping marks it read")
+        app.navigationBars.buttons["Done"].tap()
+        XCTAssertTrue(waitForLabel(bell, "Notifications"), "No unread alerts left")
+    }
+
+    /// Story #13: money added from the goal sheet updates its progress and shows in its history.
+    @MainActor
+    func testAddMoneyToASavingsGoal() async throws {
+        let (email, password) = try await freshAccount("Saver")
+        let account = try await apiLogIn(email: email, password: password)
+        _ = try await api("POST", "/savings-goals",
+                          ["name": "Bike", "target_amount_cents": 10000, "target_date": "2030-06-01"],
+                          token: account.token)
+
+        let app = launchSignedIn(email: email, password: password)
+        openSection("Goals", until: app.staticTexts["Save toward a laptop, a trip or an emergency fund"], in: app)
+        let card = element(containing: "of $100.00", in: app)
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        card.tap()
+
+        XCTAssertTrue(element(containing: "Nothing saved toward this goal yet", in: app).waitForExistence(timeout: 10))
+        type("80", into: app.textFields["goal.contribution.amount"])
+        let add = app.buttons["Add Money"]
+        scrollUntilHittable(add, in: app)
+        add.tap()
+
+        XCTAssertTrue(element(containing: "$20.00 to go", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(element(containing: "+$80.00", in: app).exists, "Contribution history")
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(element(containing: "80%", in: app).waitForExistence(timeout: 15), "Card shows the new progress")
+    }
+
+    /// Story #21: a settlement shows in the group's Payment History, and its proof can be opened.
+    @MainActor
+    func testPaymentHistoryShowsTheSettlementAndItsProof() async throws {
+        let suffix = "\(Int(Date().timeIntervalSince1970))"
+        let password = "correct horse battery"
+        let ownerEmail = "historian\(suffix)@example.com"
+        let groupName = "History \(suffix)"
+        let owner = try await apiRegister(name: "Historian \(suffix)", email: ownerEmail, password: password)
+        let friendEmail = "payer\(suffix)@example.com"
+        let friend = try await apiRegister(name: "Payer \(suffix)", email: friendEmail, password: password)
+        let group = try await api("POST", "/groups", ["name": groupName], token: owner.token)
+        let groupId = try XCTUnwrap(group["id"] as? Int)
+        _ = try await api("POST", "/groups/\(groupId)/members", ["email": friendEmail], token: owner.token)
+        _ = try await api("POST", "/groups/\(groupId)/expenses",
+                          ["title": "Rent", "amount_cents": 2000, "paid_by_user_id": owner.id,
+                           "splits": [["user_id": owner.id, "share_amount_cents": 1000],
+                                      ["user_id": friend.id, "share_amount_cents": 1000]]], token: owner.token)
+        let settlement = try await api("POST", "/groups/\(groupId)/settlements",
+                                       ["from_user_id": friend.id, "to_user_id": owner.id, "amount_cents": 1000],
+                                       token: friend.token)
+        let settlementId = try XCTUnwrap(settlement["id"] as? Int)
+        try await uploadPNG(to: "/groups/\(groupId)/settlements/\(settlementId)/proof", token: friend.token)
+
+        let app = launchSignedIn(email: ownerEmail, password: password)
+        openGroups(app)
+        openGroup(app, named: groupName, memberCount: 2)
+        let row = element(containing: "Payer \(suffix) paid you", in: app)
+        scrollUntilHittable(row, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertTrue(element(containing: "Proof attached", in: app).exists)
+        row.tap()
+
+        XCTAssertTrue(app.buttons["View Proof"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Add Photo"].exists, "Only the payer can attach proof")
+        XCTAssertTrue(element(containing: "$10.00", in: app).exists)
+        app.buttons["View Proof"].tap()
+        // Quick Look opens the downloaded image.
+        XCTAssertTrue(app.otherElements["QLPreviewControllerView"].waitForExistence(timeout: 10)
+                      || app.navigationBars.buttons["Done"].waitForExistence(timeout: 5))
+    }
+
     // MARK: - Helpers
 
     @MainActor
@@ -221,6 +322,23 @@ extension BackendIntegrationUITests {
             _ = marker.waitForExistence(timeout: 2)
         }
         XCTAssertTrue(marker.waitForExistence(timeout: 5), "\(title) did not open")
+    }
+
+    /// Uploads a tiny PNG as the single `file` part the receipt and proof routes expect.
+    @MainActor
+    private func uploadPNG(to path: String, token: String) async throws {
+        let boundary = UUID().uuidString
+        var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"proof.png\"\r\n".utf8)
+        body += Data("Content-Type: image/png\r\n\r\n".utf8)
+        body += Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + Data(repeating: 9, count: 256)
+        body += Data("\r\n--\(boundary)--\r\n".utf8)
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:8080/api/v1" + path)!)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        let (data, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 201, String(decoding: data, as: UTF8.self))
     }
 
     @MainActor

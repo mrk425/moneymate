@@ -200,6 +200,9 @@ if(BUILD_TESTING)
     add_test(NAME receipts_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/receipts_integration.py
             $<TARGET_FILE:moneymate_server>)
+    add_test(NAME settlement_proof_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/settlement_proof_integration.py
+            $<TARGET_FILE:moneymate_server>)
     add_test(NAME shared_expenses_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_expenses_integration.py
             $<TARGET_FILE:moneymate_server>)

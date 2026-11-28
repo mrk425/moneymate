@@ -21,6 +21,9 @@ All group routes require `Authorization: Bearer <token>` and are protected by
 | GET | `/api/v1/groups/{group_id}/balances` | Group member | 200 |
 | GET | `/api/v1/groups/{group_id}/balances/suggested-settlements` | Group member | 200 |
 | POST | `/api/v1/groups/{group_id}/settlements` | Group member who is the sender | 201 |
+| GET | `/api/v1/groups/{group_id}/settlements` | Group member | 200 |
+| POST | `/api/v1/groups/{group_id}/settlements/{settlement_id}/proof` | Group member who sent the settlement | 201 |
+| GET | `/api/v1/groups/{group_id}/settlements/{settlement_id}/proof` | Group member | 200 |
 | POST | `/api/v1/groups/{group_id}/expenses/{expense_id}/receipt` | Group member | 201 |
 | GET | `/api/v1/groups/{group_id}/expenses/{expense_id}/receipt` | Group member | 200 |
 
@@ -202,8 +205,8 @@ Records that `from_user_id` paid `to_user_id`. The requester must be the sender.
 A settlement raises the sender's balance and lowers the recipient's balance by `amount_cents`.
 Overpaying is allowed and simply flips the balance direction.
 
-Settlements are **immutable**. There are no edit or delete routes, and a settlement
-never modifies expense or split rows. New settlements are transfers only: they do not add
+Settlements are **immutable**. There are no edit or delete routes (only a proof file can be
+attached later, see below), and a settlement never modifies expense or split rows. New settlements are transfers only: they do not add
 personal spending or change budget progress. Older settlement-derived personal expenses remain
 in history. The optional `category` and `budget_id` fields are accepted for older clients but
 have no effect on new settlements.
@@ -231,7 +234,8 @@ The first three fields are required. `category` and `budget_id` are legacy optio
   "from_user_id": 2,
   "to_user_id": 1,
   "amount_cents": 33,
-  "created_at": "2026-10-27T12:00:00Z"
+  "created_at": "2026-10-27T12:00:00Z",
+  "has_proof": false
 }
 ```
 
@@ -248,6 +252,62 @@ The first three fields are required. `category` and `budget_id` are legacy optio
 | 422 | `from_user_not_group_member` | Sender is not in the group |
 | 422 | `to_user_not_group_member` | Recipient is not in the group |
 | 422 | `sender_mismatch` | Requester is not `from_user_id` |
+
+## GET /api/v1/groups/{group_id}/settlements
+
+The group's settlement history (story #21), newest first. Not paginated. Settlements with members
+who have since left the group are still listed.
+
+**200 OK**
+
+```json
+{
+  "group_id": 7,
+  "items": [
+    {
+      "id": 1,
+      "group_id": 7,
+      "from_user_id": 2,
+      "from_name": "Alice",
+      "from_username": "alice",
+      "to_user_id": 1,
+      "to_name": "Owner",
+      "to_username": "owner",
+      "amount_cents": 33,
+      "created_at": "2026-10-27T12:00:00Z",
+      "has_proof": true
+    }
+  ]
+}
+```
+
+## POST /api/v1/groups/{group_id}/settlements/{settlement_id}/proof
+
+Attaches proof of payment (for example an e-transfer screenshot) to a settlement. Only the
+person who paid (`from_user_id`) may upload it. Uploading again replaces the previous file.
+The amount and people never change. The file rules, storage and error codes are the same as for
+receipts below: one `file` part, JPEG, PNG or PDF, at most 5 MB, with a matching extension and
+file signature.
+
+**201 Created**
+
+```json
+{ "group_id": 7, "settlement_id": 1, "content_type": "image/png", "size_bytes": 48213 }
+```
+
+## GET /api/v1/groups/{group_id}/settlements/{settlement_id}/proof
+
+Downloads the proof for any group member, with the same safe headers as receipts. The file is
+named `settlement-{id}-proof.{jpg|png|pdf}`.
+
+| Status | Code | When |
+|---:|---|---|
+| 404 | `settlement_not_found` | No such settlement in this group |
+| 404 | `proof_not_found` | The settlement has no proof (`GET`) |
+| 422 | `sender_mismatch` | Requester did not send the settlement (`POST`) |
+| 409 | `proof_conflict` | Another upload replaced the proof at the same time (`POST`) |
+
+`tests/settlement_proof_integration.py` covers these routes.
 
 # Editing Expenses
 

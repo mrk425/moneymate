@@ -236,6 +236,34 @@ struct APIClient {
         try await sendEmpty("DELETE", "/api/v1/savings-goals/\(id)", token: token)
     }
 
+    // MARK: - Goal contributions
+
+    /// Newest date first. Not paginated.
+    func contributions(token: String, goalId: Int64) async throws -> [APIGoalContribution] {
+        let page: APIPage<APIGoalContribution> = try await send(
+            "GET", "/api/v1/savings-goals/\(goalId)/contributions", token: token)
+        return page.items
+    }
+
+    func addContribution(token: String, goalId: Int64,
+                         contribution: GoalContributionRequest) async throws -> APIContributionResult {
+        try await send("POST", "/api/v1/savings-goals/\(goalId)/contributions", body: contribution, token: token)
+    }
+
+    func deleteContribution(token: String, goalId: Int64, contributionId: Int64) async throws {
+        try await sendEmpty("DELETE", "/api/v1/savings-goals/\(goalId)/contributions/\(contributionId)", token: token)
+    }
+
+    // MARK: - Notifications
+
+    func notifications(token: String) async throws -> [APINotification] {
+        try await allPages("/api/v1/notifications", token: token)
+    }
+
+    func markNotificationRead(token: String, id: Int64) async throws -> APINotification {
+        try await send("PUT", "/api/v1/notifications/\(id)/read", token: token)
+    }
+
     func balances(token: String, groupId: Int64) async throws -> APIBalances {
         try await send("GET", "/api/v1/groups/\(groupId)/balances", token: token)
     }
@@ -249,24 +277,51 @@ struct APIClient {
     }
 
     func uploadReceipt(token: String, groupId: Int64, expenseId: Int64, file: ReceiptFile) async throws -> APIReceipt {
-        let request = try makeRequest("POST", "/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt", token: token)
-        var multipart = request
-        let boundary = "MoneyMate-\(UUID().uuidString)"
-        multipart.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        multipart.httpBody = Self.multipartBody(file, boundary: boundary)
-        let (data, status) = try await perform(multipart)
-        return try Self.decode(APIReceipt.self, status: status, data: data)
+        try await upload(file, to: "/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt", token: token)
     }
 
     func receipt(token: String, groupId: Int64, expenseId: Int64) async throws -> ReceiptFile {
-        let path = "/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt"
+        try await download("/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt",
+                           filename: "receipt-\(expenseId)", token: token)
+    }
+
+    // MARK: - Settlement history and proof (story #21)
+
+    func settlements(token: String, groupId: Int64) async throws -> [APISettlementHistoryItem] {
+        let history: APISettlementHistory = try await send("GET", "/api/v1/groups/\(groupId)/settlements", token: token)
+        return history.items
+    }
+
+    /// Only the person who paid may attach proof (422 sender_mismatch otherwise).
+    func uploadSettlementProof(token: String, groupId: Int64, settlementId: Int64,
+                               file: ReceiptFile) async throws -> APISettlementProof {
+        try await upload(file, to: "/api/v1/groups/\(groupId)/settlements/\(settlementId)/proof", token: token)
+    }
+
+    func settlementProof(token: String, groupId: Int64, settlementId: Int64) async throws -> ReceiptFile {
+        try await download("/api/v1/groups/\(groupId)/settlements/\(settlementId)/proof",
+                           filename: "settlement-\(settlementId)-proof", token: token)
+    }
+
+    /// Sends one file as the single `file` part the receipt and proof routes expect.
+    private func upload<Response: Decodable>(_ file: ReceiptFile, to path: String, token: String) async throws -> Response {
+        var request = try makeRequest("POST", path, token: token)
+        let boundary = "MoneyMate-\(UUID().uuidString)"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Self.multipartBody(file, boundary: boundary)
+        let (data, status) = try await perform(request)
+        return try Self.decode(Response.self, status: status, data: data)
+    }
+
+    /// A stored JPEG, PNG or PDF, named `filename` plus the extension its type calls for.
+    private func download(_ path: String, filename: String, token: String) async throws -> ReceiptFile {
         let request = try makeRequest("GET", path, token: token)
         let (data, response) = try await performRaw(request)
         try Self.requireSuccess(status: response.statusCode, data: data)
         let contentType = response.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream"
         let fileExtension = contentType.hasPrefix("application/pdf") ? "pdf"
             : contentType.hasPrefix("image/png") ? "png" : "jpg"
-        return ReceiptFile(filename: "receipt-\(expenseId).\(fileExtension)", contentType: contentType, data: data)
+        return ReceiptFile(filename: "\(filename).\(fileExtension)", contentType: contentType, data: data)
     }
 
     // MARK: - Transport

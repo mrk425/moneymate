@@ -9,11 +9,16 @@ class SettlementController : public drogon::HttpController<SettlementController>
     METHOD_LIST_BEGIN
     ADD_METHOD_TO(SettlementController::create, "/api/v1/groups/{group_id}/settlements",
                   drogon::Post, "moneymate::AuthFilter");
+    ADD_METHOD_TO(SettlementController::list, "/api/v1/groups/{group_id}/settlements",
+                  drogon::Get, "moneymate::AuthFilter");
     METHOD_LIST_END
 
     void create(const drogon::HttpRequestPtr& request,
                 std::function<void(const drogon::HttpResponsePtr&)>&& callback,
                 std::int64_t group_id);
+    void list(const drogon::HttpRequestPtr& request,
+              std::function<void(const drogon::HttpResponsePtr&)>&& callback,
+              std::int64_t group_id);
 };
 
 }  // namespace moneymate

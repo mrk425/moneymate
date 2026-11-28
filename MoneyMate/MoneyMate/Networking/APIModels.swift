@@ -48,6 +48,8 @@ struct UserPreferences: Codable, Equatable {
     var currency = "USD"
     var monthStartDay = 1
     var budgetAlerts = true
+    /// Savings goal alerts at 80% and 100% (story #13); missing means on.
+    var goalAlerts = true
     var weeklySummary = false
     var billReminders = true
     var faceIDLock = false
@@ -56,6 +58,7 @@ struct UserPreferences: Codable, Equatable {
         case currency
         case monthStartDay = "month_start_day"
         case budgetAlerts = "budget_alerts"
+        case goalAlerts = "goal_alerts"
         case weeklySummary = "weekly_summary"
         case billReminders = "bill_reminders"
         case faceIDLock = "face_id_lock"
@@ -70,6 +73,7 @@ struct UserPreferences: Codable, Equatable {
         let day = (try? container.decodeIfPresent(Int.self, forKey: .monthStartDay)) ?? defaults.monthStartDay
         monthStartDay = Self.monthStartDays.contains(day) ? day : defaults.monthStartDay
         budgetAlerts = (try? container.decodeIfPresent(Bool.self, forKey: .budgetAlerts)) ?? defaults.budgetAlerts
+        goalAlerts = (try? container.decodeIfPresent(Bool.self, forKey: .goalAlerts)) ?? defaults.goalAlerts
         weeklySummary = (try? container.decodeIfPresent(Bool.self, forKey: .weeklySummary)) ?? defaults.weeklySummary
         billReminders = (try? container.decodeIfPresent(Bool.self, forKey: .billReminders)) ?? defaults.billReminders
         faceIDLock = (try? container.decodeIfPresent(Bool.self, forKey: .faceIDLock)) ?? defaults.faceIDLock
@@ -291,6 +295,60 @@ struct SavingsGoalRequest: Encodable, Equatable {
         case name
         case targetAmountCents = "target_amount_cents"
         case targetDate = "target_date"
+    }
+}
+
+/// Money put toward a goal (story #13). See backend/docs/goal-contributions-api.md.
+struct APIGoalContribution: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let goalId: Int64
+    let amountCents: Int64
+    /// "YYYY-MM-DD", today or earlier (UTC).
+    let date: String
+    let note: String?
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, date, note
+        case goalId = "goal_id"
+        case amountCents = "amount_cents"
+        case createdAt = "created_at"
+    }
+}
+
+/// Body for adding a contribution; `note` is omitted when nil.
+struct GoalContributionRequest: Encodable, Equatable {
+    let amountCents: Int64
+    let date: String
+    var note: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case date, note
+        case amountCents = "amount_cents"
+    }
+}
+
+/// POST /savings-goals/{id}/contributions answers with both, so progress updates at once.
+struct APIContributionResult: Decodable {
+    let contribution: APIGoalContribution
+    let goal: APISavingsGoal
+}
+
+// MARK: - Notifications
+
+/// A budget or goal alert from GET /api/v1/notifications (stories #9 and #13).
+struct APINotification: Decodable, Identifiable, Equatable {
+    let id: Int64
+    /// e.g. "budget_80_percent", "budget_100_percent", "goal_80_percent", "goal_100_percent".
+    let type: String
+    let message: String
+    let isRead: Bool
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, message
+        case isRead = "is_read"
+        case createdAt = "created_at"
     }
 }
 
@@ -592,6 +650,8 @@ struct APISettlement: Decodable {
     let toUserId: Int64
     let amountCents: Int64
     let createdAt: String
+    /// Missing on servers from before story #21.
+    var hasProof: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -600,6 +660,61 @@ struct APISettlement: Decodable {
         case toUserId = "to_user_id"
         case amountCents = "amount_cents"
         case createdAt = "created_at"
+        case hasProof = "has_proof"
+    }
+}
+
+/// One payment in GET /api/v1/groups/{id}/settlements (story #21), newest first.
+struct APISettlementHistoryItem: Decodable, Identifiable, Equatable {
+    let id: Int64
+    let groupId: Int64
+    let fromUserId: Int64
+    let fromName: String
+    let fromUsername: String
+    let toUserId: Int64
+    let toName: String
+    let toUsername: String
+    let amountCents: Int64
+    let createdAt: String
+    let hasProof: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case groupId = "group_id"
+        case fromUserId = "from_user_id"
+        case fromName = "from_name"
+        case fromUsername = "from_username"
+        case toUserId = "to_user_id"
+        case toName = "to_name"
+        case toUsername = "to_username"
+        case amountCents = "amount_cents"
+        case createdAt = "created_at"
+        case hasProof = "has_proof"
+    }
+}
+
+struct APISettlementHistory: Decodable {
+    let groupId: Int64
+    let items: [APISettlementHistoryItem]
+
+    enum CodingKeys: String, CodingKey {
+        case items
+        case groupId = "group_id"
+    }
+}
+
+/// POST /api/v1/groups/{id}/settlements/{settlement_id}/proof.
+struct APISettlementProof: Decodable {
+    let groupId: Int64
+    let settlementId: Int64
+    let contentType: String
+    let sizeBytes: Int
+
+    enum CodingKeys: String, CodingKey {
+        case groupId = "group_id"
+        case settlementId = "settlement_id"
+        case contentType = "content_type"
+        case sizeBytes = "size_bytes"
     }
 }
 

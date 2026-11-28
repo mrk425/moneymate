@@ -1,6 +1,7 @@
 /*
-This file validates and stores receipt files for group expenses, and reads them back for
-authorized members.
+This file validates and stores receipt files for group expenses and proof files for
+settlements (story #21), and reads them back for authorized members. Both kinds of file
+follow the same rules and live in the same upload directory.
 
 Safety rules:
 - only JPEG, PNG and PDF up to 5 MB, with a matching extension and file signature
@@ -16,6 +17,7 @@ Safety rules:
 #include "moneymate/Errors.h"
 #include "moneymate/ExpenseRepository.h"
 #include "moneymate/GroupAuthorizationService.h"
+#include "moneymate/SettlementRepository.h"
 
 #include <openssl/rand.h>
 
@@ -83,25 +85,35 @@ namespace moneymate
             return extension;
         }
 
-        const ReceiptType &validateUpload(const ReceiptUpload &upload)
+        // How error messages name the file. Error codes are the same for both kinds.
+        struct FileWording {
+            const char *noun;   // "receipt"
+            const char *plural; // "Receipts"
+        };
+        constexpr FileWording kReceiptWording{"receipt", "Receipts"};
+        constexpr FileWording kProofWording{"proof", "Proof files"};
+
+        const ReceiptType &validateUpload(const ReceiptUpload &upload,
+                                          const FileWording &wording = kReceiptWording)
         {
             if (upload.field_name != ReceiptStorageService::kFieldName)
             {
                 throw DomainError(drogon::k400BadRequest, "invalid_file_field",
-                                  "Upload the receipt in the 'file' form field");
+                                  std::string("Upload the ") + wording.noun + " in the 'file' form field");
             }
             if (upload.content.empty())
-                throw DomainError(drogon::k400BadRequest, "empty_file", "The receipt file is empty");
+                throw DomainError(drogon::k400BadRequest, "empty_file",
+                                  std::string("The ") + wording.noun + " file is empty");
             if (upload.content.size() > ReceiptStorageService::kMaxReceiptBytes)
             {
                 throw DomainError(drogon::k413RequestEntityTooLarge, "receipt_too_large",
-                                  "Receipts must be at most 5 MB");
+                                  std::string(wording.plural) + " must be at most 5 MB");
             }
             const auto *type = typeForContentType(upload.content_type);
             if (!type)
             {
                 throw DomainError(drogon::k415UnsupportedMediaType, "unsupported_receipt_type",
-                                  "Receipts must be JPEG, PNG, or PDF");
+                                  std::string(wording.plural) + " must be JPEG, PNG, or PDF");
             }
             const auto extension = lowercaseExtension(upload.filename);
             if (std::none_of(type->accepted_extensions.begin(), type->accepted_extensions.end(),
@@ -243,6 +255,83 @@ namespace moneymate
             return DomainError(drogon::k404NotFound, "receipt_not_found",
                                "This expense has no receipt");
         }
+
+        DomainError proofNotFound()
+        {
+            return DomainError(drogon::k404NotFound, "proof_not_found", "This settlement has no proof");
+        }
+
+        // Writes the content under a fresh generated name and returns that name.
+        std::string storeFile(const std::filesystem::path &root,
+                              const std::function<std::string()> &name_generator,
+                              std::string_view content, const ReceiptType &type)
+        {
+            std::filesystem::create_directories(root);
+            const auto temporary = root / (".upload-" + name_generator() + ".tmp");
+            std::string stored_name;
+            try
+            {
+                writeTemporaryFile(temporary, content);
+                // link() fails with EEXIST instead of overwriting, so a name collision can never
+                // replace another stored file. Retry with a fresh name in that case.
+                for (int attempt = 0;; ++attempt)
+                {
+                    stored_name = name_generator() + "." + type.stored_extension;
+                    if (::link(temporary.c_str(), (root / stored_name).c_str()) == 0)
+                        break;
+                    if (errno != EEXIST || attempt == 4)
+                        throwErrno("link receipt file");
+                }
+            }
+            catch (...)
+            {
+                removeQuietly(temporary);
+                throw;
+            }
+            removeQuietly(temporary);
+            return stored_name;
+        }
+
+        // Reads a stored file back, or throws `missing` if it isn't a valid stored file.
+        ReceiptDownload readStoredFile(const std::filesystem::path &root,
+                                       const std::optional<std::string> &stored_path,
+                                       const std::string &download_stem, const DomainError &missing)
+        {
+            if (!stored_path)
+                throw missing;
+            const auto *type = typeForStoredName(*stored_path);
+            if (!type)
+                throw missing;
+
+            // The stored name has no directories, and O_NOFOLLOW refuses a symlink at that name,
+            // so the opened file is always a real file directly inside the upload root.
+            FileDescriptor file(::open((root / *stored_path).c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
+            if (file.get() < 0)
+                throw missing;
+            struct stat info{};
+            if (::fstat(file.get(), &info) != 0 || !S_ISREG(info.st_mode) ||
+                info.st_size <= 0 ||
+                static_cast<std::size_t>(info.st_size) > ReceiptStorageService::kMaxReceiptBytes)
+            {
+                throw missing;
+            }
+
+            ReceiptDownload result{std::string(static_cast<std::size_t>(info.st_size), '\0'),
+                                   type->content_type,
+                                   download_stem + "." + type->stored_extension};
+            std::size_t read_total = 0;
+            while (read_total < result.content.size())
+            {
+                const auto count = ::read(file.get(), result.content.data() + read_total,
+                                          result.content.size() - read_total);
+                if (count < 0 && errno == EINTR)
+                    continue;
+                if (count <= 0)
+                    throwErrno("read receipt file");
+                read_total += static_cast<std::size_t>(count);
+            }
+            return result;
+        }
     } // namespace
 
     void ReceiptStorageService::configureRoot(const std::filesystem::path &root)
@@ -271,30 +360,7 @@ namespace moneymate
         GroupAuthorizationService().requireMember(group_id, requester_user_id);
         const auto previous_path = requireExpense(group_id, expense_id);
         const auto &type = validateUpload(upload);
-
-        std::filesystem::create_directories(root_);
-        const auto temporary = root_ / (".upload-" + name_generator_() + ".tmp");
-        std::string stored_name;
-        try
-        {
-            writeTemporaryFile(temporary, upload.content);
-            // link() fails with EEXIST instead of overwriting, so a name collision can never
-            // replace another expense's receipt. Retry with a fresh name in that case.
-            for (int attempt = 0;; ++attempt)
-            {
-                stored_name = name_generator_() + "." + type.stored_extension;
-                if (::link(temporary.c_str(), (root_ / stored_name).c_str()) == 0)
-                    break;
-                if (errno != EEXIST || attempt == 4)
-                    throwErrno("link receipt file");
-            }
-        }
-        catch (...)
-        {
-            removeQuietly(temporary);
-            throw;
-        }
-        removeQuietly(temporary);
+        const auto stored_name = storeFile(root_, name_generator_, upload.content, type);
 
         bool updated = false;
         try
@@ -326,40 +392,73 @@ namespace moneymate
     {
         GroupAuthorizationService().requireMember(group_id, requester_user_id);
         const auto stored_path = requireExpense(group_id, expense_id);
-        if (!stored_path)
-            throw receiptNotFound();
-        const auto *type = typeForStoredName(*stored_path);
-        if (!type)
-            throw receiptNotFound();
+        return readStoredFile(root_, stored_path, "receipt-" + std::to_string(expense_id),
+                              receiptNotFound());
+    }
 
-        // The stored name has no directories, and O_NOFOLLOW refuses a symlink at that name,
-        // so the opened file is always a real file directly inside the upload root.
-        FileDescriptor file(::open((root_ / *stored_path).c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
-        if (file.get() < 0)
-            throw receiptNotFound();
-        struct stat info{};
-        if (::fstat(file.get(), &info) != 0 || !S_ISREG(info.st_mode) ||
-            info.st_size <= 0 || static_cast<std::size_t>(info.st_size) > kMaxReceiptBytes)
+    Json::Value ReceiptStorageService::uploadSettlementProof(std::int64_t requester_user_id,
+                                                             std::int64_t group_id,
+                                                             std::int64_t settlement_id,
+                                                             const ReceiptUpload &upload) const
+    {
+        GroupAuthorizationService().requireMember(group_id, requester_user_id);
+        SettlementRepository settlements;
+        const auto settlement = settlements.findProof(group_id, settlement_id);
+        if (!settlement)
         {
-            throw receiptNotFound();
+            throw DomainError(drogon::k404NotFound, "settlement_not_found",
+                              "Settlement not found in this group");
         }
+        // The person who paid is the one with the transfer screenshot.
+        if (settlement->from_user_id != requester_user_id)
+        {
+            throw DomainError(drogon::k422UnprocessableEntity, "sender_mismatch",
+                              "Only the person who paid can attach proof");
+        }
+        const auto &type = validateUpload(upload, kProofWording);
+        const auto stored_name = storeFile(root_, name_generator_, upload.content, type);
 
-        ReceiptDownload result{std::string(static_cast<std::size_t>(info.st_size), '\0'),
-                               type->content_type,
-                               "receipt-" + std::to_string(expense_id) + "." +
-                                   type->stored_extension};
-        std::size_t read_total = 0;
-        while (read_total < result.content.size())
+        bool updated = false;
+        try
         {
-            const auto count = ::read(file.get(), result.content.data() + read_total,
-                                      result.content.size() - read_total);
-            if (count < 0 && errno == EINTR)
-                continue;
-            if (count <= 0)
-                throwErrno("read receipt file");
-            read_total += static_cast<std::size_t>(count);
+            updated = settlements.replaceProofPath(group_id, settlement_id, settlement->proof_path,
+                                                   stored_name);
         }
-        return result;
+        catch (...)
+        {
+            removeQuietly(root_ / stored_name);
+            throw;
+        }
+        if (!updated)
+        {
+            removeQuietly(root_ / stored_name);
+            throw DomainError(drogon::k409Conflict, "proof_conflict",
+                              "The proof changed during upload; try again");
+        }
+        if (settlement->proof_path && typeForStoredName(*settlement->proof_path))
+            removeQuietly(root_ / *settlement->proof_path);
+
+        Json::Value value(Json::objectValue);
+        value["group_id"] = Json::Int64(group_id);
+        value["settlement_id"] = Json::Int64(settlement_id);
+        value["content_type"] = type.content_type;
+        value["size_bytes"] = Json::UInt64(upload.content.size());
+        return value;
+    }
+
+    ReceiptDownload ReceiptStorageService::downloadSettlementProof(std::int64_t requester_user_id,
+                                                                   std::int64_t group_id,
+                                                                   std::int64_t settlement_id) const
+    {
+        GroupAuthorizationService().requireMember(group_id, requester_user_id);
+        const auto settlement = SettlementRepository().findProof(group_id, settlement_id);
+        if (!settlement)
+        {
+            throw DomainError(drogon::k404NotFound, "settlement_not_found",
+                              "Settlement not found in this group");
+        }
+        return readStoredFile(root_, settlement->proof_path,
+                              "settlement-" + std::to_string(settlement_id) + "-proof", proofNotFound());
     }
 
 } // namespace moneymate

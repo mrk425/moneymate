@@ -62,6 +62,9 @@ recurring expense.
 **204 No Content**, with an empty body. Future postings stop; previously posted personal
 expenses remain and may still be edited or deleted through the personal-expense routes.
 
+Recurring expense ids are never reused, even after a delete (migration 012), so a new schedule
+can never collide with the posted occurrences of a deleted one.
+
 ## Errors
 
 | Status | Code | When |

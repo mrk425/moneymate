@@ -74,6 +74,11 @@ struct SettingsView: View {
                         Toggle("Budget alerts", isOn: $preferences.budgetAlerts).labelsHidden()
                     }
                     SettingsDivider()
+                    SettingsRow(icon: "target", color: Theme.purple, title: "Goal alerts",
+                                subtitle: "When you reach 80% and 100% of a savings goal") {
+                        Toggle("Goal alerts", isOn: $preferences.goalAlerts).labelsHidden()
+                    }
+                    SettingsDivider()
                     SettingsRow(icon: "chart.bar.fill", color: Theme.teal, title: "Weekly summary",
                                 subtitle: "A recap of your spending every Monday") {
                         Toggle("Weekly summary", isOn: $preferences.weeklySummary).labelsHidden()

@@ -237,6 +237,33 @@ final class SessionStore {
         try await authorized { api, token in try await api.deleteSavingsGoal(token: token, id: id) }
     }
 
+    func contributions(goalId: Int64) async throws -> [APIGoalContribution] {
+        try await authorized { api, token in try await api.contributions(token: token, goalId: goalId) }
+    }
+
+    /// Returns the goal's new progress along with the contribution.
+    func addContribution(goalId: Int64, _ contribution: GoalContributionRequest) async throws -> APIContributionResult {
+        try await authorized { api, token in
+            try await api.addContribution(token: token, goalId: goalId, contribution: contribution)
+        }
+    }
+
+    func deleteContribution(goalId: Int64, contributionId: Int64) async throws {
+        try await authorized { api, token in
+            try await api.deleteContribution(token: token, goalId: goalId, contributionId: contributionId)
+        }
+    }
+
+    // MARK: - Notifications
+
+    func notifications() async throws -> [APINotification] {
+        try await authorized { api, token in try await api.notifications(token: token) }
+    }
+
+    func markNotificationRead(id: Int64) async throws {
+        _ = try await authorized { api, token in try await api.markNotificationRead(token: token, id: id) }
+    }
+
     func updateExpense(groupId: Int64, expenseId: Int64, expense: ExpenseCreateRequest) async throws {
         _ = try await authorized { api, token in
             try await api.updateExpense(token: token, groupId: groupId, expenseId: expenseId, expense: expense)
@@ -251,9 +278,26 @@ final class SessionStore {
         try await authorized { api, token in try await api.suggestedSettlements(token: token, groupId: groupId).items }
     }
 
-    func recordSettlement(groupId: Int64, settlement: SettlementCreateRequest) async throws {
-        _ = try await authorized { api, token in
+    @discardableResult
+    func recordSettlement(groupId: Int64, settlement: SettlementCreateRequest) async throws -> APISettlement {
+        try await authorized { api, token in
             try await api.createSettlement(token: token, groupId: groupId, settlement: settlement)
+        }
+    }
+
+    func settlements(groupId: Int64) async throws -> [APISettlementHistoryItem] {
+        try await authorized { api, token in try await api.settlements(token: token, groupId: groupId) }
+    }
+
+    func uploadSettlementProof(groupId: Int64, settlementId: Int64, file: ReceiptFile) async throws {
+        _ = try await authorized { api, token in
+            try await api.uploadSettlementProof(token: token, groupId: groupId, settlementId: settlementId, file: file)
+        }
+    }
+
+    func settlementProof(groupId: Int64, settlementId: Int64) async throws -> ReceiptFile {
+        try await authorized { api, token in
+            try await api.settlementProof(token: token, groupId: groupId, settlementId: settlementId)
         }
     }
 

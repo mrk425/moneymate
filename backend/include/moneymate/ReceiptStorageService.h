@@ -46,6 +46,15 @@ class ReceiptStorageService {
                              std::int64_t group_id,
                              std::int64_t expense_id) const;
 
+    // Story #21: a proof file on a settlement. Only its sender may upload; any member may read.
+    Json::Value uploadSettlementProof(std::int64_t requester_user_id,
+                                      std::int64_t group_id,
+                                      std::int64_t settlement_id,
+                                      const ReceiptUpload& upload) const;
+    ReceiptDownload downloadSettlementProof(std::int64_t requester_user_id,
+                                            std::int64_t group_id,
+                                            std::int64_t settlement_id) const;
+
   private:
     std::filesystem::path root_;
     std::function<std::string()> name_generator_;

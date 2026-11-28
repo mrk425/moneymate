@@ -36,4 +36,23 @@ namespace moneymate
         }
     }
 
+    void SettlementController::list(const drogon::HttpRequestPtr &request,
+                                    std::function<void(const drogon::HttpResponsePtr &)> &&callback,
+                                    std::int64_t group_id)
+    {
+        try
+        {
+            const auto requester = request->attributes()->get<std::int64_t>("user_id");
+            callback(jsonResponse(SettlementService().list(requester, group_id)));
+        }
+        catch (const DomainError &error)
+        {
+            callback(errorResponse(error));
+        }
+        catch (const std::exception &)
+        {
+            callback(internalErrorResponse());
+        }
+    }
+
 } // namespace moneymate

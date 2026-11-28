@@ -89,6 +89,23 @@ enum SplitAutofill {
     }
 }
 
+/// Wording for the group's Payment History rows (story #21).
+enum SettlementText {
+    /// "You paid Bea", "Bea paid you" or "Bea paid Cam".
+    static func title(_ settlement: APISettlementHistoryItem, userId: Int64?) -> String {
+        if settlement.fromUserId == userId { return "You paid \(settlement.toName)" }
+        if settlement.toUserId == userId { return "\(settlement.fromName) paid you" }
+        return "\(settlement.fromName) paid \(settlement.toName)"
+    }
+
+    /// "Nov 27, 2026 · Proof attached".
+    static func subtitle(_ settlement: APISettlementHistoryItem) -> String {
+        let date = settlement.createdAt.backendDate?.formatted(date: .abbreviated, time: .omitted)
+        let proof = settlement.hasProof ? "Proof attached" : "No proof"
+        return [date, proof].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
 extension String {
     /// The backend's UTC timestamps, e.g. "2026-10-27T12:00:00Z".
     var backendDate: Date? {

@@ -4,7 +4,8 @@
 //
 //  Savings goals screen (story #12): what the user is saving toward, with a target amount and
 //  date, loaded from /api/v1/savings-goals soonest first. Progress, days left and the weekly
-//  amount needed are calculated by the backend. Tap Add Goal or a card to change them.
+//  amount needed are calculated by the backend. Tap Add Goal to create one, or a card to add
+//  money toward it (story #13), see its contributions, or change it.
 //
 
 import SwiftUI
@@ -154,6 +155,15 @@ struct GoalSheet: View {
     @State private var isSaving = false
     @State private var isConfirmingDelete = false
 
+    // Story #13: money put toward an existing goal.
+    @State private var progress: APISavingsGoal?
+    @State private var contributions: [APIGoalContribution] = []
+    @State private var contributionAmount = ""
+    @State private var contributionDate = Date.now
+    @State private var contributionNote = ""
+    @State private var contributionMessage: String?
+    @State private var isContributing = false
+
     var body: some View {
         FormSheet(title: existing == nil ? "Add Goal" : "Edit Goal",
                   isSaving: isSaving, errorMessage: errorMessage) {
@@ -170,11 +180,51 @@ struct GoalSheet: View {
                 }
             }
 
-            if let existing {
+            if let goal = progress ?? existing {
                 Section("Progress") {
-                    LabeledContent("Saved", value: Money.decimal(existing.savedCents).currency())
-                    LabeledContent("Still to save", value: Money.decimal(existing.remainingCents).currency())
+                    LabeledContent("Saved", value: Money.decimal(goal.savedCents).currency())
+                    LabeledContent("Still to save", value: Money.decimal(goal.remainingCents).currency())
+                    ProgressBar(progress: SavingsGoalText.progress(goal),
+                                color: goal.isComplete ? Theme.green : Theme.purple)
+                    Text(SavingsGoalText.pace(goal))
+                        .font(.system(size: 13))
+                        .foregroundStyle(goal.isComplete ? Theme.green : Theme.secondaryText)
                 }
+
+                Section {
+                    TextField("Amount", text: $contributionAmount)
+                        .keyboardType(.decimalPad)
+                        .accessibilityIdentifier("goal.contribution.amount")
+                    // The backend refuses future dates.
+                    DatePicker("Date", selection: $contributionDate, in: ...Date.now, displayedComponents: .date)
+                    TextField("Note (optional)", text: $contributionNote)
+                    Button {
+                        Task { await addContribution(to: goal) }
+                    } label: {
+                        if isContributing { ProgressView() } else { Text("Add Money") }
+                    }
+                    .disabled(isContributing || isSaving)
+                } header: {
+                    Text("Add money")
+                } footer: {
+                    if let contributionMessage { Text(contributionMessage) }
+                }
+
+                Section("Contributions") {
+                    if contributions.isEmpty {
+                        Text("Nothing saved toward this goal yet.")
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    ForEach(contributions) { contribution in
+                        ContributionRow(contribution: contribution)
+                            .swipeActions {
+                                Button("Delete", role: .destructive) {
+                                    Task { await deleteContribution(contribution, from: goal) }
+                                }
+                            }
+                    }
+                }
+
                 Section {
                     Button("Delete Goal", role: .destructive) { isConfirmingDelete = true }
                         .disabled(isSaving)
@@ -184,6 +234,7 @@ struct GoalSheet: View {
             await save()
         }
         .onAppear(perform: prefill)
+        .task { await loadContributions() }
         .confirmationDialog("Delete this goal?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await delete() } }
         } message: {
@@ -197,6 +248,55 @@ struct GoalSheet: View {
         name = existing.name
         amount = Money.text(existing.targetAmountCents)
         targetDate = CalendarDay.date(from: existing.targetDate) ?? .now
+    }
+
+    private func loadContributions() async {
+        guard let existing else { return }
+        do {
+            contributions = try await session.contributions(goalId: existing.id)
+        } catch where !error.isCancellation {
+            contributionMessage = error.localizedDescription
+        } catch {}
+    }
+
+    private func addContribution(to goal: APISavingsGoal) async {
+        guard let cents = Money.cents(from: contributionAmount) else {
+            contributionMessage = "Enter a valid amount, like 25 or 12.50."
+            return
+        }
+        let note = contributionNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard note.utf8.count <= 200 else {
+            contributionMessage = "Notes can be at most 200 characters."
+            return
+        }
+        isContributing = true
+        defer { isContributing = false }
+        do {
+            let result = try await session.addContribution(goalId: goal.id, GoalContributionRequest(
+                amountCents: cents, date: CalendarDay.text(from: contributionDate), note: note.isEmpty ? nil : note))
+            progress = result.goal
+            contributionAmount = ""
+            contributionNote = ""
+            contributionMessage = result.goal.isComplete
+                ? "Goal reached! 🎉"
+                : "Added \(Money.decimal(cents).currency()). \(Money.decimal(result.goal.remainingCents).currency()) to go."
+            await loadContributions()
+            await onSaved()
+        } catch {
+            contributionMessage = error.localizedDescription
+        }
+    }
+
+    private func deleteContribution(_ contribution: APIGoalContribution, from goal: APISavingsGoal) async {
+        do {
+            try await session.deleteContribution(goalId: goal.id, contributionId: contribution.id)
+            await loadContributions()
+            progress = try? await session.savingsGoals().first { $0.id == goal.id }
+            contributionMessage = "Removed \(Money.decimal(contribution.amountCents).currency())."
+            await onSaved()
+        } catch {
+            contributionMessage = error.localizedDescription
+        }
     }
 
     private func save() async {
@@ -238,6 +338,30 @@ struct GoalSheet: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+private struct ContributionRow: View {
+    let contribution: APIGoalContribution
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(CalendarDay.date(from: contribution.date)?.formatted(date: .abbreviated, time: .omitted)
+                     ?? contribution.date)
+                    .foregroundStyle(Theme.navy)
+                if let note = contribution.note, !note.isEmpty {
+                    Text(note)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.secondaryText)
+                }
+            }
+            Spacer()
+            Text("+\(Money.decimal(contribution.amountCents).currency())")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.green)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
