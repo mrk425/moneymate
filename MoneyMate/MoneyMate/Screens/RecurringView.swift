@@ -27,16 +27,6 @@ struct RecurringView: View {
     @State private var hasLoaded = false
     @State private var errorMessage: String?
     @State private var sheet: Sheet?
-    /// Story #11: this month's entries, used to tell which due bills are already recorded.
-    @State private var entries: [APIPersonalExpense] = []
-    @State private var recording: Set<Int64> = []
-
-    /// Bills whose due date has arrived and that have not been recorded yet.
-    private var due: [APIRecurringExpense] {
-        expenses.filter {
-            RecurringSchedule.isDue($0) && !RecurringSchedule.isAlreadyRecorded($0, in: entries)
-        }
-    }
 
     var body: some View {
         ScrollView {
@@ -61,12 +51,6 @@ struct RecurringView: View {
                         .foregroundStyle(Theme.secondaryText)
                 }
 
-                if !due.isEmpty {
-                    DueNowCard(due: due, recording: recording) { expense in
-                        Task { await record(expense) }
-                    }
-                }
-
                 if !expenses.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(expenses) { expense in
@@ -82,6 +66,12 @@ struct RecurringView: View {
                         }
                     }
                     .cardStyle()
+
+                    // The backend posts each occurrence itself (RecurringExpenseService), so
+                    // there is nothing for the user to record by hand.
+                    Text("Each bill is added to your transactions automatically on its due date.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondaryText)
                 }
             }
             .padding(28)
@@ -101,83 +91,12 @@ struct RecurringView: View {
 
     private func load() async {
         do {
-            async let recurring = session.recurringExpenses()
-            async let personal = session.personalExpenses()
-            expenses = try await recurring
-            entries = try await personal
+            expenses = try await session.recurringExpenses()
             errorMessage = nil
             hasLoaded = true
         } catch where !error.isCancellation {
             errorMessage = error.localizedDescription
         } catch {}
-    }
-
-    /// Records a due bill as a personal expense dated on its due date, then reloads so it
-    /// moves out of the due list.
-    private func record(_ expense: APIRecurringExpense) async {
-        recording.insert(expense.id)
-        defer { recording.remove(expense.id) }
-        do {
-            try await session.createPersonalExpense(RecurringSchedule.entry(for: expense))
-            await load()
-        } catch where !error.isCancellation {
-            errorMessage = error.localizedDescription
-        } catch {}
-    }
-}
-
-// MARK: - Due now
-
-/// Story #11. The backend works out when a bill is next due but never posts it, so the app
-/// shows what has come due and records it in one tap.
-private struct DueNowCard: View {
-    let due: [APIRecurringExpense]
-    let recording: Set<Int64>
-    let onRecord: (APIRecurringExpense) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(due.count == 1 ? "1 bill due" : "\(due.count) bills due")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Theme.navy)
-
-            ForEach(due) { expense in
-                HStack(spacing: 14) {
-                    CategoryIcon(TransactionCategory(serverName: expense.category), size: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(expense.title)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.navy)
-                        Text(RecurringSchedule.detail(expense))
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondaryText)
-                    }
-                    Spacer(minLength: 8)
-                    Text(Money.decimal(expense.amountCents).currency())
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.navy)
-                        .fixedSize()
-                    if recording.contains(expense.id) {
-                        ProgressView()
-                    } else {
-                        Button("Record") { onRecord(expense) }
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.purple)
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("recurring.record.\(expense.id)")
-                    }
-                }
-                if expense.id != due.last?.id {
-                    Divider().overlay(Theme.border)
-                }
-            }
-
-            Text("Recording adds it to your transactions on its due date.")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.secondaryText)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardStyle()
     }
 }
 

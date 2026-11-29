@@ -344,12 +344,20 @@ struct APIContributionResult: Decodable {
 
 /// A budget or goal alert from GET /api/v1/notifications (stories #9 and #13).
 struct APINotification: Decodable, Identifiable, Equatable {
+    static let budgetWarningType = "budget_80_percent"
+    static let budgetReachedType = "budget_100_percent"
+
     let id: Int64
     /// e.g. "budget_80_percent", "budget_100_percent", "goal_80_percent", "goal_100_percent".
     let type: String
     let message: String
     let isRead: Bool
     let createdAt: String
+
+    /// The budget alerts shown on the Budgets screen (story #9); goal alerts only go to the bell.
+    var isBudgetAlert: Bool {
+        type == Self.budgetWarningType || type == Self.budgetReachedType
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, type, message
