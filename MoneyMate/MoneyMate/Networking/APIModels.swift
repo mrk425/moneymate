@@ -779,6 +779,12 @@ struct APIDashboard: Decodable, Equatable {
     let budgetCents: Int64?
     /// Nil when there is no budget. Negative when over budget.
     let remainingBudgetCents: Int64?
+    /// The budget month the monthly budget is measured over, "YYYY-MM-DD". Differs from the
+    /// calendar month when the user's budget month starts on another day. Missing on older servers.
+    var budgetPeriodStart: String? = nil
+    var budgetPeriodEnd: String? = nil
+    /// Spending in that budget month; equals `totalSpentCents` for a calendar month.
+    var budgetSpentCents: Int64? = nil
     let groups: [Group]
 
     enum CodingKeys: String, CodingKey {
@@ -789,6 +795,9 @@ struct APIDashboard: Decodable, Equatable {
         case totalIncomeCents = "total_income_cents"
         case budgetCents = "budget_cents"
         case remainingBudgetCents = "remaining_budget_cents"
+        case budgetPeriodStart = "budget_period_start"
+        case budgetPeriodEnd = "budget_period_end"
+        case budgetSpentCents = "budget_spent_cents"
     }
 }
 

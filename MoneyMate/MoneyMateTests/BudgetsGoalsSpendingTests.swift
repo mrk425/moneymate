@@ -71,15 +71,38 @@ struct BudgetTests {
     @Test func weeksRunMondayToSundayInUTC() {
         // Tuesday.
         #expect(BudgetPeriod.current(now: utc("2026-11-24T12:00:00Z"))
-                == BudgetPeriod(month: "2026-11", weekStart: "2026-11-23", weekEnd: "2026-11-29"))
+                == BudgetPeriod(month: "2026-11", monthStart: "2026-11-01", monthEnd: "2026-11-30",
+                                weekStart: "2026-11-23", weekEnd: "2026-11-29"))
         // Late Sunday is still the same week.
         #expect(BudgetPeriod.current(now: utc("2026-11-29T23:59:00Z")).weekStart == "2026-11-23")
         // Sunday evening in Toronto is already Monday in UTC, which is what the backend uses.
         let monday = BudgetPeriod.current(now: utc("2026-11-30T02:00:00Z"))
-        #expect(monday == BudgetPeriod(month: "2026-11", weekStart: "2026-11-30", weekEnd: "2026-12-06"))
+        #expect(monday == BudgetPeriod(month: "2026-11", monthStart: "2026-11-01", monthEnd: "2026-11-30",
+                                       weekStart: "2026-11-30", weekEnd: "2026-12-06"))
         // A week that crosses a year.
         #expect(BudgetPeriod.current(now: utc("2027-01-01T08:00:00Z"))
-                == BudgetPeriod(month: "2027-01", weekStart: "2026-12-28", weekEnd: "2027-01-03"))
+                == BudgetPeriod(month: "2027-01", monthStart: "2027-01-01", monthEnd: "2027-01-31",
+                                weekStart: "2026-12-28", weekEnd: "2027-01-03"))
+    }
+
+    @Test func budgetMonthsFollowTheStartDay() {
+        // On or after the start day: the budget month that began this month.
+        let late = BudgetPeriod.current(now: utc("2026-11-20T12:00:00Z"), monthStartDay: 15)
+        #expect(late.month == "2026-11" && late.monthStart == "2026-11-15" && late.monthEnd == "2026-12-14")
+        // Before it: still last month's budget month, across a year boundary too.
+        let early = BudgetPeriod.current(now: utc("2027-01-03T12:00:00Z"), monthStartDay: 5)
+        #expect(early.month == "2026-12" && early.monthStart == "2026-12-05" && early.monthEnd == "2027-01-04")
+        // The start day itself, and a start day near the end of February.
+        let onDay = BudgetPeriod.current(now: utc("2027-02-28T00:30:00Z"), monthStartDay: 28)
+        #expect(onDay.monthStart == "2027-02-28" && onDay.monthEnd == "2027-03-27")
+        // Out-of-range values fall back to the calendar month, like the backend.
+        #expect(BudgetPeriod.current(now: utc("2026-11-20T12:00:00Z"), monthStartDay: 31).monthStart == "2026-11-01")
+
+        #expect(late.title(for: .monthly) == "Nov 15 – Dec 14")
+        #expect(BudgetPeriod.current(now: utc("2026-11-20T12:00:00Z")).title(for: .monthly)
+                == DashboardSummary.monthTitle("2026-11"))
+        #expect(BudgetPeriod.ordinal(1) == "1st" && BudgetPeriod.ordinal(2) == "2nd" && BudgetPeriod.ordinal(3) == "3rd"
+                && BudgetPeriod.ordinal(11) == "11th" && BudgetPeriod.ordinal(22) == "22nd" && BudgetPeriod.ordinal(28) == "28th")
     }
 
     @Test func periodTitles() {

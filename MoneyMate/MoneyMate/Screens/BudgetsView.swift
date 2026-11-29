@@ -85,7 +85,8 @@ struct BudgetsView: View {
             await load()
             await loadAlerts()
         }
-        .task {
+        // Runs again when "Budget month starts on" changes, so the monthly figures follow it.
+        .task(id: monthStartDay) {
             await load()
             await loadAlerts()
         }
@@ -118,9 +119,12 @@ struct BudgetsView: View {
         }
     }
 
+    /// The user's "Budget month starts on" setting; the backend measures monthly budgets the same way.
+    private var monthStartDay: Int { session.user?.preferences.monthStartDay ?? 1 }
+
     /// Weekly budgets first, then monthly, each in the order the server lists them.
     private func load() async {
-        let period = BudgetPeriod.current()
+        let period = BudgetPeriod.current(monthStartDay: monthStartDay)
         do {
             let budgets = try await session.budgets()
             var reports: [Int64: APIBudgetReport] = [:]
@@ -338,7 +342,9 @@ struct BudgetSheet: View {
                 }
                 .pickerStyle(.segmented)
             } footer: {
-                Text(frequency == .weekly ? "Weeks run Monday to Sunday." : "Starts again on the 1st of each month.")
+                Text(frequency == .weekly
+                     ? "Weeks run Monday to Sunday."
+                     : "Starts again on the \(BudgetPeriod.ordinal(session.user?.preferences.monthStartDay ?? 1)) of each month. You can change this day in Settings.")
             }
 
             Section {

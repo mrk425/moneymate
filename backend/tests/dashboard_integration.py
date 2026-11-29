@@ -23,7 +23,8 @@ SUMMARY_KEYS = {
     "month", "total_spent_cents", "personal_spent_cents", "group_share_cents",
     "total_income_cents", "budget_cents", "remaining_budget_cents", "groups",
     "week_start", "week_end", "weekly_spent_cents", "weekly_budget_cents",
-    "weekly_remaining_budget_cents",
+    "weekly_remaining_budget_cents", "budget_period_start", "budget_period_end",
+    "budget_spent_cents",
 }
 
 

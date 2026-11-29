@@ -25,6 +25,11 @@ struct DashboardSummary {
     let budget: Decimal?
     /// Nil when there is no budget. Negative when over budget.
     let remaining: Decimal?
+    /// Spending the monthly budget is measured against: the month's spending, or the budget
+    /// month's when the user's budget month starts on another day.
+    let budgetSpent: Decimal
+    /// Last day of a budget month that isn't the calendar month ("YYYY-MM-DD"); nil otherwise.
+    let budgetPeriodEnd: String?
     let groupBalances: [GroupBalance]
 
     init(month: String,
@@ -34,6 +39,8 @@ struct DashboardSummary {
          income: Decimal,
          budget: Decimal? = nil,
          remaining: Decimal? = nil,
+         budgetSpent: Decimal? = nil,
+         budgetPeriodEnd: String? = nil,
          groupBalances: [GroupBalance] = []) {
         self.month = month
         self.monthTitle = Self.monthTitle(month)
@@ -43,6 +50,8 @@ struct DashboardSummary {
         self.income = income
         self.budget = budget
         self.remaining = remaining
+        self.budgetSpent = budgetSpent ?? spent
+        self.budgetPeriodEnd = budgetPeriodEnd
         self.groupBalances = groupBalances
     }
 
@@ -50,7 +59,7 @@ struct DashboardSummary {
 
     var progress: Double {
         guard let budget, budget > 0 else { return 0 }
-        return NSDecimalNumber(decimal: spent / budget).doubleValue
+        return NSDecimalNumber(decimal: budgetSpent / budget).doubleValue
     }
 
     /// True once there is a split worth showing, i.e. some of the month's
@@ -67,6 +76,10 @@ extension DashboardSummary {
                   income: Money.decimal(api.totalIncomeCents),
                   budget: api.budgetCents.map(Money.decimal),
                   remaining: api.remainingBudgetCents.map(Money.decimal),
+                  budgetSpent: api.budgetSpentCents.map(Money.decimal),
+                  // A budget month starting on the 1st is just the calendar month.
+                  budgetPeriodEnd: api.budgetPeriodStart.map { $0.hasSuffix("-01") } == false
+                      ? api.budgetPeriodEnd : nil,
                   groupBalances: api.groups.map {
                       GroupBalance(name: $0.name, icon: "person.2.fill",
                                    color: Theme.purple, amount: Money.decimal($0.netCents))

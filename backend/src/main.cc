@@ -4,6 +4,7 @@
 #include "moneymate/ReceiptScanController.h"
 #include "moneymate/ReceiptStorageService.h"
 #include "moneymate/RecurringExpenseService.h"
+#include "moneymate/ScheduledNotificationService.h"
 #include "moneymate/Token.h"
 
 #include <drogon/drogon.h>
@@ -52,6 +53,15 @@ int main(int argc, char **argv)
                 catch (const std::exception &error)
                 {
                     LOG_ERROR << "Recurring expense posting failed: " << error.what();
+                }
+                // After posting, so a bill posted today is not also reminded about.
+                try
+                {
+                    moneymate::ScheduledNotificationService().run();
+                }
+                catch (const std::exception &error)
+                {
+                    LOG_ERROR << "Scheduled notifications failed: " << error.what();
                 }
             };
             post();

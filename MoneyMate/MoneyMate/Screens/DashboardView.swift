@@ -406,15 +406,19 @@ private struct MonthlyBudgetContent: View {
 
     private var footnote: String {
         guard let remaining = summary.remaining else { return "" }
+        // A budget month that doesn't start on the 1st says when it ends instead of "this month".
+        let period = summary.budgetPeriodEnd
+            .flatMap { CalendarDay.date(from: $0, calendar: BudgetPeriod.utcCalendar) }
+            .map { "until \(BudgetPeriod.shortDate($0))" } ?? "this month"
         return summary.isOverBudget
-            ? "\(remaining.magnitude.currency()) over budget this month"
-            : "\(remaining.currency()) left this month"
+            ? "\(remaining.magnitude.currency()) over budget \(period)"
+            : "\(remaining.currency()) left \(period)"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(summary.spent.currency())
+                Text(summary.budgetSpent.currency())
                     .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(Theme.navy)
                 Text("/ \((summary.budget ?? 0).currency())")
@@ -707,7 +711,9 @@ private struct CashFlowChart: View {
                 AxisGridLine().foregroundStyle(Theme.border)
                 AxisValueLabel {
                     if let amount = value.as(Double.self) {
-                        Text("$\(amount / 1000, format: .number.precision(.fractionLength(0...1)))k")
+                        // Short form in the user's currency, e.g. "$1.2K" or "CA$800".
+                        Text(amount, format: .currency(code: DisplayCurrency.shared.code)
+                            .notation(.compactName).precision(.fractionLength(0...1)))
                     }
                 }
             }

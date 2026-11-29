@@ -11,6 +11,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(SessionStore.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -22,7 +23,14 @@ struct ContentView: View {
             case .signedOut:
                 AuthView()
             case .signedIn:
+                // The app stays underneath so it keeps its place, but is hidden while locked.
                 AppShell()
+                    .accessibilityHidden(session.isLocked)
+                    .overlay {
+                        if session.isLocked {
+                            AppLockView { session.unlock() }
+                        }
+                    }
             case .unavailable(let message):
                 ServerUnavailableView(message: message)
             }
@@ -30,6 +38,10 @@ struct ContentView: View {
         .preferredColorScheme(.light)
         .task {
             if session.state == .restoring { await session.restore() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Lock on leaving, so the app switcher and the next return show the lock screen.
+            if phase == .background { session.lockIfEnabled() }
         }
     }
 }
