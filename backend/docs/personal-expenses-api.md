@@ -19,7 +19,7 @@ edited or deleted like an ordinary personal expense without changing its schedul
 |---|---|
 | `type` | Optional. `"expense"` (default) or `"income"` |
 | `title` | String, 1 to 100 characters after trimming |
-| `category` | For expenses: one of `housing`, `groceries`, `dining`, `transportation`, `entertainment`, `shopping`, `utilities`, `travel`, `other`. For income: `income` or `other`. Case-insensitive, stored lowercase |
+| `category` | For expenses: one of `housing`, `groceries`, `dining`, `transportation`, `entertainment`, `shopping`, `utilities`, `travel`, `other`, or the key of one of the user's own categories (`custom_12`, see [categories-api.md](categories-api.md)). For income: `income` or `other`. Case-insensitive, stored lowercase |
 | `amount_cents` | Positive integer cents |
 | `date` | A real calendar date written as `YYYY-MM-DD` |
 | `budget_id` | Optional positive budget ID. The budget must belong to the user and contain the category. Income cannot be budgeted |
@@ -47,15 +47,28 @@ Adds an expense. **201 Created** with the expense.
 ## GET /api/v1/personal-expenses?page=1&page_size=50&budget_id=7&month=2026-11&category=dining
 
 Lists the requester's expenses, newest `date` first. `page_size` defaults to 50 and is capped at 100.
-The budget, month, and category filters are optional and may be combined. A budget filter also
-includes group shares and recurring occurrences in that budget's categories, even though their
-`budget_id` is null.
+Every filter is optional and they may be combined. A budget filter also includes group shares and
+recurring occurrences in that budget's categories, even though their `budget_id` is null. The
+Transactions screen's filter button uses `category`, `source`, `from` and `to`.
+
+| Filter | Rule |
+|---|---|
+| `budget_id` | Positive budget ID owned by the user |
+| `month` | `YYYY-MM` |
+| `category` | A category as in the expense body, including a custom key |
+| `type` | `expense` or `income` |
+| `source` | `personal` (entered by the user), `recurring`, `group_share` or `group_settlement` |
+| `from`, `to` | `YYYY-MM-DD`, both inclusive; `from` may not be after `to` |
 
 **200 OK**
 
 ```json
 { "items": [ { "id": 4, "title": "Lunch", "...": "..." } ], "page": 1, "page_size": 50 }
 ```
+
+## POST /api/v1/personal-expenses/import
+
+Imports a CSV file of transactions; see [import-api.md](import-api.md).
 
 ## PUT /api/v1/personal-expenses/{expense_id}
 
@@ -81,6 +94,7 @@ choice persists if the payer later edits the group expense.
 | 400 | `unknown_field` | Body has a field not listed above |
 | 400 | `invalid_type` / `invalid_title` / `invalid_category` / `invalid_money` / `invalid_date` | A field breaks its rule |
 | 400 | `invalid_pagination` | `page` or `page_size` is not a positive integer |
+| 400 | `invalid_source` / `invalid_date_range` | A list filter breaks its rule |
 | 401 | `missing_token` / `invalid_token` | No or bad bearer token |
 | 404 | `expense_not_found` | No such expense **for this user** (`PUT` and `DELETE`) |
 | 404 | `budget_not_found` | The selected budget does not belong to this user |

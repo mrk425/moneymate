@@ -28,6 +28,10 @@ struct PersonalExpenseFilter {
     std::optional<std::int64_t> budget_id;
     std::optional<std::string> month;
     std::optional<std::string> category;
+    std::optional<std::string> type;    // "expense" or "income"
+    std::optional<std::string> source;  // "personal", "recurring", "group_share" or "group_settlement"
+    std::optional<std::string> from;    // YYYY-MM-DD, inclusive
+    std::optional<std::string> to;      // YYYY-MM-DD, inclusive
 };
 
 // Every method is scoped by user_id, so one user's expenses are invisible to everyone else.

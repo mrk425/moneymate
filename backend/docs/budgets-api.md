@@ -19,7 +19,8 @@ Users may own multiple budgets, but can read and change only their own.
 ```
 
 Names are trimmed and 1–100 characters. Category keys are trimmed lowercase values from the
-app's expense categories. Every budget must contain `other`, categories cannot repeat, and every
+app's expense categories, or the user's own `custom_<id>` keys ([categories-api.md](categories-api.md)).
+Every budget must contain `other`, categories cannot repeat, and every
 planned amount must be positive integer cents. A `PUT` replaces the name and complete category
 list in one transaction. `frequency` is `weekly` or `monthly`; invalid values return
 `400 invalid_frequency`. New budgets default to monthly if it is omitted. An update without it

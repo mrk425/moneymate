@@ -357,6 +357,71 @@ extension BackendIntegrationUITests {
                       || app.navigationBars.buttons["Done"].waitForExistence(timeout: 5))
     }
 
+    // MARK: - Manage categories and the Transactions filter button
+
+    @MainActor
+    func testAddACategoryAndSeeItOnATransaction() async throws {
+        let (email, password) = try await freshAccount("Category")
+        let account = try await apiLogIn(email: email, password: password)
+        let app = launchSignedIn(email: email, password: password)
+        openSettings(app)
+        let manage = app.buttons["Manage categories"]
+        scrollUntilHittable(manage, in: app)
+        manage.tap()
+
+        tapButton("Add category", in: app)
+        type("Coffee", into: app.textFields["Name (e.g. Coffee)"])
+        app.buttons["Teal"].tap()
+        app.navigationBars.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Coffee")).firstMatch
+            .waitForExistence(timeout: 15), "The new category should be listed")
+
+        // An entry in the new category shows its name in Transactions.
+        let categories = try await api("GET", "/categories", nil, token: account.token)
+        let items = try XCTUnwrap(categories["items"] as? [[String: Any]])
+        let key = try XCTUnwrap(items.first?["key"] as? String)
+        _ = try await api("POST", "/personal-expenses",
+                          ["title": "Flat white", "category": key, "amount_cents": 475, "date": localToday()],
+                          token: account.token)
+        app.navigationBars.buttons["Done"].tap()
+        openSection("Transactions", until: app.staticTexts["Track and manage all your income and expenses"], in: app)
+        app.swipeDown()  // pull to refresh, in case the list loaded before the entry was added
+        let row = element(containing: "Flat white", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertTrue(row.label.contains("Coffee"), "Row should name the custom category: \(row.label)")
+    }
+
+    @MainActor
+    func testFilterTransactionsByCategoryThenClear() async throws {
+        let (email, password) = try await freshAccount("Filter")
+        let account = try await apiLogIn(email: email, password: password)
+        for (title, category, cents) in [("Lunch out", "dining", 1250), ("Monthly rent", "housing", 90000)] {
+            _ = try await api("POST", "/personal-expenses",
+                              ["title": title, "category": category, "amount_cents": cents, "date": localToday()],
+                              token: account.token)
+        }
+        let app = launchSignedIn(email: email, password: password)
+        openSection("Transactions", until: app.staticTexts["Track and manage all your income and expenses"], in: app)
+        XCTAssertTrue(element(containing: "Monthly rent", in: app).waitForExistence(timeout: 15))
+
+        app.buttons["Filters"].tap()
+        let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Any category")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        let dining = app.buttons["Dining"]
+        XCTAssertTrue(dining.waitForExistence(timeout: 5))
+        dining.tap()
+        app.navigationBars.buttons["Apply"].tap()
+
+        XCTAssertTrue(element(containing: "Lunch out", in: app).waitForExistence(timeout: 15))
+        let rent = element(containing: "Monthly rent", in: app)
+        XCTAssertTrue(waitForAbsence(rent), "Rent isn't dining, so it should be filtered out")
+        XCTAssertEqual(app.buttons["Filters"].value as? String, "1 on")
+
+        app.buttons["Clear filters"].tap()
+        XCTAssertTrue(rent.waitForExistence(timeout: 15), "Clearing the filters brings every entry back")
+    }
+
     // MARK: - Helpers
 
     @MainActor
@@ -443,6 +508,12 @@ extension BackendIntegrationUITests {
     @MainActor
     private func waitForLabel(_ element: XCUIElement, _ label: String) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+        return XCTWaiter().wait(for: [expectation], timeout: 15) == .completed
+    }
+
+    @MainActor
+    private func waitForAbsence(_ element: XCUIElement) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
         return XCTWaiter().wait(for: [expectation], timeout: 15) == .completed
     }
 

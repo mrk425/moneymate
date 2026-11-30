@@ -149,8 +149,38 @@ final class SessionStore {
         }
     }
 
-    func personalExpenses() async throws -> [APIPersonalExpense] {
-        try await authorized { api, token in try await api.personalExpenses(token: token) }
+    func personalExpenses(filters: TransactionFilters = TransactionFilters()) async throws -> [APIPersonalExpense] {
+        try await authorized { api, token in try await api.personalExpenses(token: token, filters: filters) }
+    }
+
+    func importTransactions(csv: String, dryRun: Bool) async throws -> APIImportResult {
+        try await authorized { api, token in try await api.importTransactions(token: token, csv: csv, dryRun: dryRun) }
+    }
+
+    // MARK: - Categories
+
+    /// Loads the user's own categories into `CategoryCatalog`, which every screen reads.
+    func refreshCategories() async throws {
+        let userId = user?.id
+        let items = try await authorized { api, token in try await api.categories(token: token) }
+        guard user?.id == userId else { return }
+        CategoryCatalog.shared.replace(with: items)
+    }
+
+    func createCategory(_ category: CategoryRequest) async throws {
+        _ = try await authorized { api, token in try await api.createCategory(token: token, category) }
+        try await refreshCategories()
+    }
+
+    func updateCategory(id: Int64, _ category: CategoryRequest) async throws {
+        _ = try await authorized { api, token in try await api.updateCategory(token: token, id: id, category) }
+        try await refreshCategories()
+    }
+
+    /// The backend moves the category's entries, bills and budget lines to Other.
+    func deleteCategory(id: Int64) async throws {
+        try await authorized { api, token in try await api.deleteCategory(token: token, id: id) }
+        try await refreshCategories()
     }
 
     func createPersonalExpense(_ expense: PersonalExpenseRequest) async throws {
@@ -350,6 +380,7 @@ final class SessionStore {
 
     func signOut() {
         isLocked = false
+        CategoryCatalog.shared.replace(with: [])
         token = nil
         if usesKeychain { TokenStore.delete() }
         state = .signedOut
@@ -357,6 +388,7 @@ final class SessionStore {
 
     private func begin(_ session: AuthSession, remember: Bool) {
         isLocked = false
+        CategoryCatalog.shared.replace(with: [])
         token = session.token
         if usesKeychain {
             if remember { TokenStore.save(session.token) } else { TokenStore.delete() }

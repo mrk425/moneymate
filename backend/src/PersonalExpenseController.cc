@@ -8,6 +8,7 @@ service calls, and standardized error responses.
 #include "moneymate/Errors.h"
 #include "moneymate/DashboardService.h"
 #include "moneymate/PersonalExpenseService.h"
+#include "moneymate/TransactionImportService.h"
 #include "moneymate/Validation.h"
 
 #include <algorithm>
@@ -94,6 +95,27 @@ namespace moneymate
                 body["budget_id"] = Json::Value(Json::nullValue);
                 filter.category = validateBudgetLink(body).category;
             }
+            if (const auto found = parameters.find("type"); found != parameters.end())
+            {
+                if (found->second != "expense" && found->second != "income")
+                    throw DomainError(drogon::k400BadRequest, "invalid_type",
+                                      "type must be \"expense\" or \"income\"");
+                filter.type = found->second;
+            }
+            if (const auto found = parameters.find("source"); found != parameters.end())
+            {
+                if (found->second != "personal" && found->second != "recurring" &&
+                    found->second != "group_share" && found->second != "group_settlement")
+                    throw DomainError(drogon::k400BadRequest, "invalid_source",
+                                      "source must be one of: personal, recurring, group_share, group_settlement");
+                filter.source = found->second;
+            }
+            if (const auto found = parameters.find("from"); found != parameters.end())
+                filter.from = validateCalendarDate(found->second, "from");
+            if (const auto found = parameters.find("to"); found != parameters.end())
+                filter.to = validateCalendarDate(found->second, "to");
+            if (filter.from && filter.to && *filter.from > *filter.to)
+                throw DomainError(drogon::k400BadRequest, "invalid_date_range", "from must not be after to");
             return filter;
         }
 
@@ -138,6 +160,26 @@ namespace moneymate
         respond(callback, [&]
                 { return jsonResponse(PersonalExpenseService().create(requesterId(request), jsonBody(request)),
                                       drogon::k201Created); });
+    }
+
+    void PersonalExpenseController::importCsv(const drogon::HttpRequestPtr &request,
+                                              std::function<void(const drogon::HttpResponsePtr &)> &&callback)
+    {
+        respond(callback, [&]
+                {
+            const auto json = request->getJsonObject();
+            if (!json || !json->isObject())
+                throw DomainError(drogon::k400BadRequest, "invalid_json", "Expected a JSON object");
+            for (const auto &key : json->getMemberNames())
+                if (key != "csv" && key != "dry_run")
+                    throw DomainError(drogon::k400BadRequest, "unknown_field", "Unknown field: " + key);
+            if (!json->isMember("csv") || !(*json)["csv"].isString())
+                throw DomainError(drogon::k400BadRequest, "invalid_csv", "csv is required and must be a string");
+            if (json->isMember("dry_run") && !(*json)["dry_run"].isBool())
+                throw DomainError(drogon::k400BadRequest, "invalid_dry_run", "dry_run must be true or false");
+            const bool dry_run = json->get("dry_run", false).asBool();
+            return jsonResponse(TransactionImportService().import(requesterId(request), (*json)["csv"].asString(),
+                                                                 dry_run)); });
     }
 
     void PersonalExpenseController::update(const drogon::HttpRequestPtr &request,

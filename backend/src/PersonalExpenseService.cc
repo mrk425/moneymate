@@ -7,6 +7,8 @@ expense is reported as not found, so its existence is never revealed.
 
 #include "moneymate/Errors.h"
 #include "moneymate/BudgetService.h"
+#include "moneymate/CategoryService.h"
+#include "moneymate/Database.h"
 #include "moneymate/PersonalExpenseRepository.h"
 
 #include <trantor/utils/Logger.h>
@@ -43,6 +45,7 @@ namespace moneymate
     Json::Value PersonalExpenseService::create(std::int64_t requester_user_id,
                                                const PersonalExpenseInput &input) const
     {
+        CategoryService::requireUsable(Database::instance().client(), requester_user_id, input.category);
         if (input.budget_id)
             BudgetService().requireCategory(requester_user_id, *input.budget_id, input.category);
         const auto created = PersonalExpenseRepository().create(requester_user_id, input);
@@ -89,6 +92,7 @@ namespace moneymate
             throw DomainError(drogon::k422UnprocessableEntity, "group_share_immutable",
                               "Group shares may only change category");
         }
+        CategoryService::requireUsable(Database::instance().client(), requester_user_id, input.category);
         if (input.budget_id)
             BudgetService().requireCategory(requester_user_id, *input.budget_id, input.category);
         const auto updated = repository.update(requester_user_id, expense_id, input);
@@ -140,6 +144,7 @@ namespace moneymate
             throw DomainError(drogon::k422UnprocessableEntity, "group_share_auto_budgeted",
                               "Group shares count in matching category budgets automatically");
         }
+        CategoryService::requireUsable(Database::instance().client(), requester_user_id, input.category);
         if (input.budget_id)
             BudgetService().requireCategory(requester_user_id, *input.budget_id, input.category);
         const auto updated = repository.updateBudgetLink(requester_user_id, expense_id, input);

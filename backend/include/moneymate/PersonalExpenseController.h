@@ -11,6 +11,8 @@ class PersonalExpenseController : public drogon::HttpController<PersonalExpenseC
                   "moneymate::AuthFilter");
     ADD_METHOD_TO(PersonalExpenseController::create, "/api/v1/personal-expenses", drogon::Post,
                   "moneymate::AuthFilter");
+    ADD_METHOD_TO(PersonalExpenseController::importCsv, "/api/v1/personal-expenses/import", drogon::Post,
+                  "moneymate::AuthFilter");
     ADD_METHOD_TO(PersonalExpenseController::update, "/api/v1/personal-expenses/{expense_id}",
                   drogon::Put, "moneymate::AuthFilter");
     ADD_METHOD_TO(PersonalExpenseController::remove, "/api/v1/personal-expenses/{expense_id}",
@@ -24,6 +26,8 @@ class PersonalExpenseController : public drogon::HttpController<PersonalExpenseC
               std::function<void(const drogon::HttpResponsePtr&)>&& callback);
     void create(const drogon::HttpRequestPtr& request,
                 std::function<void(const drogon::HttpResponsePtr&)>&& callback);
+    void importCsv(const drogon::HttpRequestPtr& request,
+                   std::function<void(const drogon::HttpResponsePtr&)>&& callback);
     void update(const drogon::HttpRequestPtr& request,
                 std::function<void(const drogon::HttpResponsePtr&)>&& callback,
                 std::int64_t expense_id);

@@ -18,6 +18,8 @@ struct SettingsView: View {
     @State private var saveTask: Task<Void, Never>?
     @State private var saveError: String?
     @State private var isEditingProfile = false
+    @State private var isImportingData = false
+    @State private var isManagingCategories = false
     @State private var isExportingData = false
     @State private var isShowingHelp = false
     @State private var isConfirmingLock = false
@@ -99,7 +101,7 @@ struct SettingsView: View {
 
                 SettingsCard(title: "Data") {
                     SettingsButtonRow(icon: "square.and.arrow.down.fill", color: Theme.blue, title: "Import transactions (CSV)") {
-                        // TODO: Import CSV.
+                        isImportingData = true
                     }
                     SettingsDivider()
                     SettingsButtonRow(icon: "square.and.arrow.up.fill", color: Theme.green, title: "Export data") {
@@ -107,7 +109,7 @@ struct SettingsView: View {
                     }
                     SettingsDivider()
                     SettingsButtonRow(icon: "tag.fill", color: Theme.yellow, title: "Manage categories") {
-                        // TODO: Category management.
+                        isManagingCategories = true
                     }
                 }
 
@@ -141,6 +143,12 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $isEditingProfile) {
             EditProfileSheet(currentName: session.user?.name ?? "", currentUsername: session.user?.username ?? "")
+        }
+        .sheet(isPresented: $isImportingData) {
+            ImportTransactionsSheet()
+        }
+        .sheet(isPresented: $isManagingCategories) {
+            ManageCategoriesSheet()
         }
         .sheet(isPresented: $isExportingData) {
             ExportDataSheet()

@@ -183,6 +183,111 @@ struct APIPersonalExpense: Decodable, Identifiable, Equatable {
     }
 }
 
+// MARK: - Categories, import and filters
+// Mirrors CategoryService.cc and TransactionImportService.cc; see backend/docs/categories-api.md
+// and backend/docs/import-api.md.
+
+/// One of the user's own spending categories from /api/v1/categories.
+struct APICategory: Decodable, Identifiable, Equatable {
+    let id: Int64
+    /// What entries, recurring bills and budgets store, e.g. "custom_12".
+    let key: String
+    let name: String
+    /// An SF Symbol from `CategoryPalette.icons`.
+    let icon: String
+    /// A name from `CategoryPalette.colors`.
+    let color: String
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, key, name, icon, color
+        case createdAt = "created_at"
+    }
+}
+
+struct CategoryRequest: Encodable, Equatable {
+    var name: String
+    var icon: String
+    var color: String
+}
+
+struct TransactionImportRequest: Encodable {
+    let csv: String
+    let dryRun: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case csv
+        case dryRun = "dry_run"
+    }
+}
+
+/// The answer to POST /api/v1/personal-expenses/import, for a preview (`dryRun`) or a save.
+struct APIImportResult: Decodable, Equatable {
+    struct Row: Decodable, Equatable, Identifiable {
+        /// Line in the file, counting the header as line 1.
+        let line: Int
+        /// "ready" (preview), "imported", "duplicate" or "error".
+        let status: String
+        /// Why a row was skipped, or a note such as an unknown category going to Other.
+        let message: String
+        var title: String? = nil
+        var category: String? = nil
+        var date: String? = nil
+        var type: String? = nil
+        var amountCents: Int64? = nil
+
+        var id: Int { line }
+        var isSkipped: Bool { status == "error" || status == "duplicate" }
+
+        enum CodingKeys: String, CodingKey {
+            case line, status, message, title, category, date, type
+            case amountCents = "amount_cents"
+        }
+    }
+
+    let dryRun: Bool
+    let totalRows: Int
+    let readyCount: Int
+    let importedCount: Int
+    let duplicateCount: Int
+    let errorCount: Int
+    let rows: [Row]
+
+    enum CodingKeys: String, CodingKey {
+        case rows
+        case dryRun = "dry_run"
+        case totalRows = "total_rows"
+        case readyCount = "ready_count"
+        case importedCount = "imported_count"
+        case duplicateCount = "duplicate_count"
+        case errorCount = "error_count"
+    }
+}
+
+/// The Transactions filter sheet. Each field left nil is not filtered on; the backend applies
+/// the rest (GET /api/v1/personal-expenses?category=&source=&from=&to=).
+struct TransactionFilters: Equatable {
+    var category: TransactionCategory? = nil
+    var source: EntrySource? = nil
+    /// "YYYY-MM-DD", inclusive.
+    var from: String? = nil
+    var to: String? = nil
+
+    var isActive: Bool { activeCount > 0 }
+    var activeCount: Int {
+        [category != nil, source != nil, from != nil || to != nil].filter { $0 }.count
+    }
+
+    var queryItems: [URLQueryItem] {
+        var items: [URLQueryItem] = []
+        if let category { items.append(URLQueryItem(name: "category", value: category.rawValue)) }
+        if let source { items.append(URLQueryItem(name: "source", value: source.rawValue)) }
+        if let from { items.append(URLQueryItem(name: "from", value: from)) }
+        if let to { items.append(URLQueryItem(name: "to", value: to)) }
+        return items
+    }
+}
+
 // MARK: - Budgets
 // Mirrors BudgetService.cc; see backend/docs/budgets-api.md and reports-api.md.
 

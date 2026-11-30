@@ -13,40 +13,132 @@ import SwiftUI
 
 // MARK: - Categories
 
-enum TransactionCategory: String, CaseIterable, Identifiable {
-    case housing, groceries, dining, transportation, entertainment, shopping, utilities, travel, income, other
+/// A spending or income category. The built-in ones are fixed. The user's own ("Manage
+/// categories") arrive from the backend as "custom_<id>"; their name, icon and colour are looked
+/// up in `CategoryCatalog`, so a rename shows everywhere at once.
+struct TransactionCategory: Hashable, Identifiable {
+    let rawValue: String
 
-    var id: Self { self }
+    init(rawValue: String) { self.rawValue = rawValue }
 
-    var title: String { rawValue.capitalized }
+    static let housing = Self(rawValue: "housing")
+    static let groceries = Self(rawValue: "groceries")
+    static let dining = Self(rawValue: "dining")
+    static let transportation = Self(rawValue: "transportation")
+    static let entertainment = Self(rawValue: "entertainment")
+    static let shopping = Self(rawValue: "shopping")
+    static let utilities = Self(rawValue: "utilities")
+    static let travel = Self(rawValue: "travel")
+    static let income = Self(rawValue: "income")
+    static let other = Self(rawValue: "other")
+
+    static let builtIn: [TransactionCategory] = [
+        .housing, .groceries, .dining, .transportation, .entertainment, .shopping, .utilities, .travel, .income, .other,
+    ]
+
+    /// Built-in categories followed by the user's own.
+    static var allCases: [TransactionCategory] {
+        builtIn + CategoryCatalog.shared.categories.map { Self(rawValue: $0.key) }
+    }
+
+    var id: String { rawValue }
+
+    var isCustom: Bool { rawValue.hasPrefix(CategoryCatalog.customPrefix) }
+
+    private var custom: APICategory? { CategoryCatalog.shared.category(forKey: rawValue) }
+
+    var title: String {
+        if let custom { return custom.name }
+        // A category deleted on another device until the list refreshes; the backend has
+        // already moved its entries to Other.
+        return isCustom ? Self.other.title : rawValue.capitalized
+    }
 
     var icon: String {
-        switch self {
-        case .housing: "house.fill"
-        case .groceries: "cart.fill"
-        case .dining: "fork.knife"
-        case .transportation: "car.fill"
-        case .entertainment: "gamecontroller.fill"
-        case .shopping: "bag.fill"
-        case .utilities: "bolt.fill"
-        case .travel: "airplane"
-        case .income: "banknote.fill"
-        case .other: "ellipsis"
+        if let custom { return custom.icon }
+        switch rawValue {
+        case "housing": return "house.fill"
+        case "groceries": return "cart.fill"
+        case "dining": return "fork.knife"
+        case "transportation": return "car.fill"
+        case "entertainment": return "gamecontroller.fill"
+        case "shopping": return "bag.fill"
+        case "utilities": return "bolt.fill"
+        case "travel": return "airplane"
+        case "income": return "banknote.fill"
+        default: return "ellipsis"
         }
     }
 
     var color: Color {
-        switch self {
-        case .housing: Theme.red
-        case .groceries: Theme.purple
-        case .dining: Theme.yellow
-        case .transportation: Theme.blue
-        case .entertainment: Theme.pink
-        case .shopping: Theme.orange
-        case .utilities: Theme.teal
-        case .travel: Theme.blue
-        case .income: Theme.green
-        case .other: Theme.secondaryText
+        if let custom { return CategoryPalette.color(named: custom.color) }
+        switch rawValue {
+        case "housing": return Theme.red
+        case "groceries": return Theme.purple
+        case "dining": return Theme.yellow
+        case "transportation": return Theme.blue
+        case "entertainment": return Theme.pink
+        case "shopping": return Theme.orange
+        case "utilities": return Theme.teal
+        case "travel": return Theme.blue
+        case "income": return Theme.green
+        default: return Theme.secondaryText
+        }
+    }
+}
+
+/// The signed-in user's own categories, loaded by `SessionStore`. Shared like `DisplayCurrency`
+/// so any screen showing a category name stays up to date.
+@Observable
+final class CategoryCatalog {
+    static let shared = CategoryCatalog()
+    static let customPrefix = "custom_"
+
+    private(set) var categories: [APICategory] = []
+
+    func replace(with categories: [APICategory]) {
+        self.categories = categories.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    func category(forKey key: String) -> APICategory? {
+        guard key.hasPrefix(Self.customPrefix) else { return nil }
+        return categories.first { $0.key == key }
+    }
+
+    /// True when `name` is already taken by a built-in category or another of the user's own.
+    func isTaken(_ name: String, except id: Int64? = nil) -> Bool {
+        let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if TransactionCategory.builtIn.contains(where: { $0.rawValue.caseInsensitiveCompare(wanted) == .orderedSame }) {
+            return true
+        }
+        return categories.contains { $0.id != id && $0.name.caseInsensitiveCompare(wanted) == .orderedSame }
+    }
+}
+
+/// The icons and colours offered for a custom category. Must match the backend's
+/// categoryIcons() and categoryColors() in Validation.cc.
+enum CategoryPalette {
+    static let icons = [
+        "tag.fill", "cart.fill", "cup.and.saucer.fill", "gift.fill", "heart.fill", "pawprint.fill",
+        "book.fill", "graduationcap.fill", "dumbbell.fill", "cross.case.fill", "tshirt.fill",
+        "gamecontroller.fill", "music.note", "wrench.and.screwdriver.fill", "creditcard.fill",
+        "phone.fill", "wifi", "bus.fill", "fuelpump.fill", "film.fill",
+    ]
+    static let colors = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"]
+
+    static func color(named name: String) -> Color {
+        switch name {
+        case "red": Theme.red
+        case "orange": Theme.orange
+        case "yellow": Theme.yellow
+        case "green": Theme.green
+        case "teal": Theme.teal
+        case "blue": Theme.blue
+        case "pink": Theme.pink
+        case "gray": Theme.secondaryText
+        default: Theme.purple
         }
     }
 }

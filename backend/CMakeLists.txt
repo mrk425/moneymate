@@ -51,6 +51,8 @@ add_library(moneymate_core OBJECT
     src/BudgetAlertService.cc
     src/UserPreferences.cc
     src/ScheduledNotificationService.cc
+    src/CategoryService.cc
+    src/TransactionImportService.cc
     src/ReportService.cc
     src/MonthEndReportService.cc
     src/SpendingService.cc
@@ -67,6 +69,7 @@ add_library(moneymate_core OBJECT
     src/GroupController.cc
     src/ExpenseController.cc
     src/PersonalExpenseController.cc
+    src/CategoryController.cc
     src/RecurringExpenseController.cc
     src/SavingsGoalController.cc
     src/GoalContributionController.cc
@@ -131,6 +134,8 @@ if(BUILD_TESTING)
     target_link_libraries(scheduled_notifications_unit PRIVATE moneymate_core)
     add_executable(budget_month_unit tests/budget_month_test.cc)
     target_link_libraries(budget_month_unit PRIVATE moneymate_core)
+    add_executable(categories_import_unit tests/categories_import_test.cc)
+    target_link_libraries(categories_import_unit PRIVATE moneymate_core)
     add_executable(reports_unit tests/reports_test.cc)
     target_link_libraries(reports_unit PRIVATE moneymate_core)
     add_executable(spending_by_category_unit tests/spending_by_category_test.cc)
@@ -177,6 +182,8 @@ if(BUILD_TESTING)
         COMMAND scheduled_notifications_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME budget_month_unit
         COMMAND budget_month_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME categories_import_unit
+        COMMAND categories_import_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME reports_unit
         COMMAND reports_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME spending_by_category_unit
@@ -215,6 +222,9 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME shared_expenses_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/shared_expenses_integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME categories_import_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/categories_import_integration.py
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME dashboard_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dashboard_integration.py

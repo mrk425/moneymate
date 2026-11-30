@@ -1,6 +1,8 @@
 #include "moneymate/BudgetService.h"
 
 #include "moneymate/BudgetRepository.h"
+#include "moneymate/CategoryService.h"
+#include "moneymate/Database.h"
 #include "moneymate/Errors.h"
 
 #include <trantor/utils/Logger.h>
@@ -31,7 +33,15 @@ DomainError budgetNotFound() {
 
 }  // namespace
 
+namespace {
+void requireUsableCategories(std::int64_t user_id, const BudgetInput& input) {
+    for (const auto& line : input.categories)
+        CategoryService::requireUsable(Database::instance().client(), user_id, line.category);
+}
+}  // namespace
+
 Json::Value BudgetService::create(std::int64_t user_id, const BudgetInput& input) const {
+    requireUsableCategories(user_id, input);
     const auto created = BudgetRepository().create(user_id, input);
     LOG_INFO << "budget.created user_id=" << user_id << " budget_id=" << created.id;
     return budgetJson(created);
@@ -61,6 +71,7 @@ Json::Value BudgetService::get(std::int64_t user_id, std::int64_t budget_id) con
 Json::Value BudgetService::replace(std::int64_t user_id,
                                    std::int64_t budget_id,
                                    const BudgetInput& input) const {
+    requireUsableCategories(user_id, input);
     const auto [result, budget] = BudgetRepository().replace(user_id, budget_id, input);
     if (result == BudgetReplaceResult::NotFound) {
         throw budgetNotFound();

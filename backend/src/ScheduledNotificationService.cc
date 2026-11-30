@@ -8,6 +8,7 @@ both are deduplicated, so main.cc can run them every minute.
 #include "moneymate/ScheduledNotificationService.h"
 
 #include "moneymate/BudgetPeriod.h"
+#include "moneymate/CategoryService.h"
 #include "moneymate/Database.h"
 #include "moneymate/RecurringExpenseService.h"
 #include "moneymate/UserPreferences.h"
@@ -34,13 +35,6 @@ std::string shortDate(const std::string& date) {
                                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     return std::string(months[std::stoi(date.substr(5, 2)) - 1]) + " " +
            std::to_string(std::stoi(date.substr(8, 2)));
-}
-
-// "dining" -> "Dining".
-std::string categoryTitle(std::string category) {
-    if (!category.empty())
-        category[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(category[0])));
-    return category;
 }
 
 bool exists(const drogon::orm::DbClientPtr& client, const std::string& dedupe_key) {
@@ -123,7 +117,7 @@ std::string ScheduledNotificationService::weeklySummaryMessage(std::int64_t user
             "AND substr(date, 1, 10) < ? GROUP BY category ORDER BY total DESC, category LIMIT 1",
             user_id, week.start, week.next_start);
         if (!top.empty())
-            message += " Most went to " + categoryTitle(top[0]["category"].as<std::string>()) + " (" +
+            message += " Most went to " + CategoryService::label(client, user_id, top[0]["category"].as<std::string>()) + " (" +
                        formatMoney(top[0]["total"].as<std::int64_t>(), currency) + ").";
     }
 

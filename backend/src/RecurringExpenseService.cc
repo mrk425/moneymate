@@ -7,6 +7,7 @@ their JSON. Another user's recurring expense is reported as not found.
 
 #include "moneymate/Errors.h"
 #include "moneymate/BudgetAlertService.h"
+#include "moneymate/CategoryService.h"
 #include "moneymate/Database.h"
 #include "moneymate/RecurringExpenseRepository.h"
 
@@ -200,6 +201,7 @@ namespace moneymate
         // date of yesterday still posts. Older dates are not backfilled.
         const auto yesterday = previousDate(today_);
         const auto first_posted_day = input.start_date == yesterday ? yesterday : today_;
+        CategoryService::requireUsable(Database::instance().client(), requester_user_id, input.category);
         const auto created = RecurringExpenseRepository().create(
             requester_user_id, input, previousDate(first_posted_day));
         postSchedule(created.id, today_);
@@ -227,6 +229,7 @@ namespace moneymate
                                                 std::int64_t recurring_id,
                                                 const RecurringExpenseInput &input) const
     {
+        CategoryService::requireUsable(Database::instance().client(), requester_user_id, input.category);
         const auto updated = RecurringExpenseRepository().update(
             requester_user_id, recurring_id, input, today_);
         if (!updated)

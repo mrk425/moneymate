@@ -1,5 +1,8 @@
 #include "moneymate/BudgetAlertService.h"
 
+#include "moneymate/CategoryService.h"
+#include "moneymate/Validation.h"
+
 #include "moneymate/BudgetPeriod.h"
 #include "moneymate/DashboardService.h"
 #include "moneymate/UserPreferences.h"
@@ -113,7 +116,8 @@ void BudgetAlertService::evaluateCurrentPeriod(const drogon::orm::DbClientPtr& c
                      std::to_string(budget_id) + ":" + category + ":" +
                      (frequency == "weekly" ? "weekly:" : "") + periodKey(period, frequency);
     evaluateThresholds(client, user_id, limit,
-                       spent(client, user_id, period, budget_id, category), category,
+                       spent(client, user_id, period, budget_id, category),
+                       isCustomCategoryKey(category) ? CategoryService::label(client, user_id, category) : category,
                        frequency, key);
 }
 

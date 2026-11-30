@@ -15,6 +15,7 @@ It normalizes the following inputs:
 #include <algorithm>
 #include <cctype>
 #include <limits>
+#include <string_view>
 #include <unordered_set>
 
 namespace moneymate
@@ -109,6 +110,32 @@ namespace moneymate
                                   "entertainment, shopping, utilities, travel, other");
             }
             return category;
+        }
+
+        // A personal spending category: a built-in one, or one of the user's own written
+        // "custom_<id>". Whether a custom one belongs to the user is checked by CategoryService.
+        std::string personalCategory(const Json::Value &value)
+        {
+            if (value.isString())
+            {
+                auto category = trim(value.asString());
+                std::transform(category.begin(), category.end(), category.begin(),
+                               [](unsigned char character)
+                               { return static_cast<char>(std::tolower(character)); });
+                if (isCustomCategoryKey(category))
+                    return category;
+            }
+            try
+            {
+                return expenseCategory(value);
+            }
+            catch (const DomainError &)
+            {
+                throw DomainError(drogon::k400BadRequest, "invalid_category",
+                                  "category must be one of: housing, groceries, dining, transportation, "
+                                  "entertainment, shopping, utilities, travel, other, or one of your own "
+                                  "categories");
+            }
         }
 
         // A real calendar date written exactly as YYYY-MM-DD, so dates sort correctly as text.
@@ -421,6 +448,63 @@ namespace moneymate
         return categories;
     }
 
+    bool isCustomCategoryKey(const std::string &category)
+    {
+        constexpr std::string_view prefix = "custom_";
+        if (category.size() <= prefix.size() || category.size() > prefix.size() + 18 ||
+            category.compare(0, prefix.size(), prefix) != 0 || category[prefix.size()] == '0')
+            return false;
+        return std::all_of(category.begin() + static_cast<std::ptrdiff_t>(prefix.size()), category.end(),
+                           [](unsigned char character)
+                           { return std::isdigit(character) != 0; });
+    }
+
+    const std::vector<std::string> &categoryIcons()
+    {
+        // SF Symbols the app offers when making a category.
+        static const std::vector<std::string> icons{
+            "tag.fill", "cart.fill", "cup.and.saucer.fill", "gift.fill", "heart.fill", "pawprint.fill",
+            "book.fill", "graduationcap.fill", "dumbbell.fill", "cross.case.fill", "tshirt.fill",
+            "gamecontroller.fill", "music.note", "wrench.and.screwdriver.fill", "creditcard.fill",
+            "phone.fill", "wifi", "bus.fill", "fuelpump.fill", "film.fill"};
+        return icons;
+    }
+
+    const std::vector<std::string> &categoryColors()
+    {
+        static const std::vector<std::string> colors{"red", "orange", "yellow", "green", "teal",
+                                                     "blue", "purple", "pink", "gray"};
+        return colors;
+    }
+
+    CategoryInput validateCategory(const Json::Value &json)
+    {
+        requireOnlyFields(json, {"name", "icon", "color"});
+        if (!json.isMember("name") || !json["name"].isString())
+            throw DomainError(drogon::k400BadRequest, "invalid_name", "name is required and must be a string");
+        auto name = trim(json["name"].asString());
+        // Count characters, not bytes, so "Café" is 4 long.
+        const auto characters = std::count_if(name.begin(), name.end(), [](unsigned char character)
+                                              { return (character & 0xC0) != 0x80; });
+        if (characters < 1 || characters > 30)
+            throw DomainError(drogon::k400BadRequest, "invalid_name", "name must be 1 to 30 characters");
+        if (std::any_of(name.begin(), name.end(), [](unsigned char character)
+                        { return character < 0x20 || character == 0x7F; }))
+            throw DomainError(drogon::k400BadRequest, "invalid_name", "name cannot contain control characters");
+
+        auto pick = [&](const char *field, const std::vector<std::string> &allowed, const std::string &fallback)
+        {
+            if (!json.isMember(field))
+                return fallback;
+            if (!json[field].isString() ||
+                std::find(allowed.begin(), allowed.end(), json[field].asString()) == allowed.end())
+                throw DomainError(drogon::k400BadRequest, std::string("invalid_") + field,
+                                  std::string(field) + " is not one of the supported choices");
+            return json[field].asString();
+        };
+        return {std::move(name), pick("icon", categoryIcons(), "tag.fill"), pick("color", categoryColors(), "purple")};
+    }
+
     BudgetInput validateBudget(const Json::Value &json)
     {
         requireOnlyFields(json, {"name", "categories", "frequency"});
@@ -462,7 +546,8 @@ namespace moneymate
             std::transform(category.begin(), category.end(), category.begin(),
                            [](unsigned char character)
                            { return static_cast<char>(std::tolower(character)); });
-            if (std::find(personalExpenseCategories().begin(), personalExpenseCategories().end(),
+            if (!isCustomCategoryKey(category) &&
+                std::find(personalExpenseCategories().begin(), personalExpenseCategories().end(),
                           category) == personalExpenseCategories().end())
             {
                 throw DomainError(drogon::k400BadRequest, "invalid_category",
@@ -512,7 +597,7 @@ namespace moneymate
                               "Title must be 1 to 100 characters");
         }
 
-        auto category = expenseCategory(json["category"]);
+        auto category = personalCategory(json["category"]);
 
         if (!json.isMember("amount_cents"))
         {
@@ -622,7 +707,7 @@ namespace moneymate
             }
         }
         else
-            category = expenseCategory(json["category"]);
+            category = personalCategory(json["category"]);
 
         if (!json.isMember("amount_cents"))
         {
@@ -672,7 +757,7 @@ namespace moneymate
             throw DomainError(drogon::k400BadRequest, "invalid_category",
                               "category is required");
         }
-        return {expenseCategory(json["category"]), optionalBudgetId(json)};
+        return {personalCategory(json["category"]), optionalBudgetId(json)};
     }
 
     std::int64_t positiveCents(const Json::Value &value, const std::string &field)

@@ -18,7 +18,7 @@ budget, report, and alert.
 | Field | Rule |
 |---|---|
 | `title` | String, 1 to 100 characters after trimming |
-| `category` | Same spending categories as personal expenses (`housing`, `groceries`, `dining`, `transportation`, `entertainment`, `shopping`, `utilities`, `travel`, `other`) |
+| `category` | Same spending categories as personal expenses (`housing`, `groceries`, `dining`, `transportation`, `entertainment`, `shopping`, `utilities`, `travel`, `other`, or one of the user's own `custom_<id>` keys; see [categories-api.md](categories-api.md)) |
 | `amount_cents` | Positive integer cents, charged each period |
 | `frequency` | `weekly`, `biweekly` (every 2 weeks), `monthly` or `yearly` |
 | `start_date` | The first due date, a real calendar date written as `YYYY-MM-DD` |

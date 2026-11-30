@@ -50,7 +50,7 @@ struct ExpenseCreateInput {
 
 struct PersonalExpenseInput {
     std::string title;
-    std::string category;  // one of personalExpenseCategories() or personalIncomeCategories()
+    std::string category;  // personalExpenseCategories(), a custom key, or personalIncomeCategories()
     std::int64_t amount_cents;
     std::string date;      // YYYY-MM-DD
     std::string type = "expense";  // "expense" or "income"
@@ -59,7 +59,7 @@ struct PersonalExpenseInput {
 
 struct RecurringExpenseInput {
     std::string title;
-    std::string category;   // one of personalExpenseCategories()
+    std::string category;   // one of personalExpenseCategories() or a custom key
     std::int64_t amount_cents;
     std::string frequency;  // one of recurringFrequencies()
     std::string start_date; // YYYY-MM-DD, the first due date
@@ -93,6 +93,12 @@ struct BudgetInput {
     std::optional<std::string> frequency;
 };
 
+struct CategoryInput {
+    std::string name;   // trimmed, 1 to 30 characters
+    std::string icon;   // one of categoryIcons()
+    std::string color;  // one of categoryColors()
+};
+
 struct SettlementCreateInput {
     std::int64_t from_user_id;
     std::int64_t to_user_id;
@@ -120,6 +126,11 @@ BudgetInput validateBudget(const Json::Value& json);
 // Matches the iOS app's spending categories (TransactionCategory without income).
 const std::vector<std::string>& personalExpenseCategories();
 const std::vector<std::string>& personalIncomeCategories();
+// A user's own category is stored as "custom_<id>" (see CategoryService).
+bool isCustomCategoryKey(const std::string& category);
+const std::vector<std::string>& categoryIcons();
+const std::vector<std::string>& categoryColors();
+CategoryInput validateCategory(const Json::Value& json);
 std::string validateEmail(const std::string& email);
 std::string validateName(const std::string& name);
 std::string validateUsername(const std::string& username, bool allow_generated = false);

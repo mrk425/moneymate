@@ -199,7 +199,9 @@ struct ExportDataSheet: View {
                          items.map { item in
                              [item.date,
                               item.title,
-                              item.category,
+                              // The name, not the stored key, so the file reads well and
+                              // Import transactions maps it back.
+                              TransactionCategory(serverName: item.category).title,
                               item.isIncome ? "Income" : "Expense",
                               Self.amountString(item.amountCents),
                               Self.sourceLabel(item.sourceType)]
@@ -211,7 +213,7 @@ struct ExportDataSheet: View {
                              budget.categories.map { line in
                                  [budget.name,
                                   budget.frequency.capitalized,
-                                  line.category,
+                                  TransactionCategory(serverName: line.category).title,
                                   Self.amountString(line.plannedAmountCents)]
                              }
                          })
@@ -232,7 +234,7 @@ struct ExportDataSheet: View {
                 built = (["Title", "Category", "Amount", "Frequency", "Start date", "Next due"],
                          items.map { item in
                              [item.title,
-                              item.category,
+                              TransactionCategory(serverName: item.category).title,
                               Self.amountString(item.amountCents),
                               item.frequency.capitalized,
                               item.startDate,

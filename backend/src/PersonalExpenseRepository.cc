@@ -112,12 +112,25 @@ namespace moneymate
                 "AND c.category = user_expenses.category))) "
                 "AND (? = '' OR substr(date, 1, 7) = ?) "
                 "AND (? = '' OR category = ?) "
+                "AND (? = '' OR type = ?) "
+                "AND (? = '' OR (? = 'personal' AND source_recurring_expense_id IS NULL AND "
+                "source_group_expense_id IS NULL AND source_settlement_id IS NULL) OR "
+                "(? = 'recurring' AND source_recurring_expense_id IS NOT NULL) OR "
+                "(? = 'group_share' AND source_group_expense_id IS NOT NULL) OR "
+                "(? = 'group_settlement' AND source_settlement_id IS NOT NULL)) "
+                "AND (? = '' OR substr(date, 1, 10) >= ?) "
+                "AND (? = '' OR substr(date, 1, 10) <= ?) "
                 "ORDER BY date DESC, id DESC LIMIT ? OFFSET ?",
             user_id,
             filter.budget_id.value_or(0), filter.budget_id.value_or(0),
             filter.budget_id.value_or(0),
             filter.month.value_or(""), filter.month.value_or(""),
             filter.category.value_or(""), filter.category.value_or(""),
+            filter.type.value_or(""), filter.type.value_or(""),
+            filter.source.value_or(""), filter.source.value_or(""), filter.source.value_or(""),
+            filter.source.value_or(""), filter.source.value_or(""),
+            filter.from.value_or(""), filter.from.value_or(""),
+            filter.to.value_or(""), filter.to.value_or(""),
             page_size, offset);
         std::vector<PersonalExpenseRecord> expenses;
         expenses.reserve(rows.size());

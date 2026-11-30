@@ -65,13 +65,23 @@ enum EntryType: String, CaseIterable, Identifiable {
 }
 
 extension TransactionCategory {
-    /// Spending categories the backend accepts (everything except income).
-    static let spending: [TransactionCategory] = allCases.filter { $0 != .income }
+    /// Spending categories the backend accepts: the built-in ones except income, then the
+    /// user's own, with Other last.
+    static var spending: [TransactionCategory] {
+        builtIn.filter { $0 != .income && $0 != .other }
+            + CategoryCatalog.shared.categories.map { TransactionCategory(rawValue: $0.key) }
+            + [.other]
+    }
     static let earning: [TransactionCategory] = [.income, .other]
 
-    /// Unknown names fall back to `.other` so a newer backend can't break the screen.
+    /// Unknown names fall back to `.other` so a newer backend can't break the screen. A custom
+    /// key is kept even before the catalog has loaded, so it shows its name once it does.
     init(serverName: String) {
-        self = TransactionCategory(rawValue: serverName) ?? .other
+        if serverName.hasPrefix(CategoryCatalog.customPrefix) || Self.builtIn.contains(where: { $0.rawValue == serverName }) {
+            self.init(rawValue: serverName)
+        } else {
+            self = .other
+        }
     }
 }
 
@@ -102,7 +112,7 @@ enum PersonalExpenseLedger {
                                source: expense.source)
     }
 
-    /// Only entries matching the filter and search text (title or category, case-insensitive).
+    /// Only entries matching the filter and search text (title or category name, case-insensitive).
     static func visible(_ expenses: [APIPersonalExpense], filter: TransactionFilter,
                         search: String) -> [APIPersonalExpense] {
         let matchingType = switch filter {
@@ -113,7 +123,8 @@ enum PersonalExpenseLedger {
         let query = search.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return matchingType }
         return matchingType.filter {
-            $0.title.localizedCaseInsensitiveContains(query) || $0.category.localizedCaseInsensitiveContains(query)
+            $0.title.localizedCaseInsensitiveContains(query)
+                || TransactionCategory(serverName: $0.category).title.localizedCaseInsensitiveContains(query)
         }
     }
 

@@ -64,6 +64,12 @@ struct HelpSupportSheet: View {
                         HelpItem(question: "How do I get my data out?",
                                  answer: "Settings, Data, Export data. You can export your transactions, budgets, savings goals or recurring expenses as CSV and open them in any spreadsheet app.")
                         HelpDivider()
+                        HelpItem(question: "Can I bring in transactions from a spreadsheet or my bank?",
+                                 answer: "Yes. Settings, Data, Import transactions (CSV). The file needs Date, Title and Amount columns; Category and Type are optional. You'll see a preview first, and rows already in your transactions are skipped.")
+                        HelpDivider()
+                        HelpItem(question: "Can I make my own categories?",
+                                 answer: "Yes. Settings, Data, Manage categories. Your categories show up when adding transactions, recurring bills and budgets. Deleting one moves its entries to Other.")
+                        HelpDivider()
                         HelpItem(question: "Is my data private?",
                                  answer: "Your transactions are visible only to you. Inside a group, members can see the expenses belonging to that group and the balances between members — nothing else from your account.")
                     }

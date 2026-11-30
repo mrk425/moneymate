@@ -110,7 +110,11 @@ enum BudgetForm {
     /// category order. Blank fields are left out; `other` is required by the backend.
     static func categories(from amounts: [TransactionCategory: String]) -> Result<[APIBudget.Category], BudgetFormError> {
         var categories: [APIBudget.Category] = []
-        for category in TransactionCategory.spending {
+        // A custom category not in the list yet (still loading) keeps its amount rather than
+        // being dropped from the budget on save.
+        let listed = TransactionCategory.spending
+        let unlisted = amounts.keys.filter { $0.isCustom && !listed.contains($0) }.sorted { $0.rawValue < $1.rawValue }
+        for category in listed.dropLast() + unlisted + listed.suffix(1) {
             let text = (amounts[category] ?? "").trimmingCharacters(in: .whitespaces)
             if text.isEmpty { continue }
             guard let cents = Money.cents(from: text) else { return .failure(.invalidAmount(category)) }

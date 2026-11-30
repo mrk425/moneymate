@@ -26,6 +26,8 @@ struct ContentView: View {
                 // The app stays underneath so it keeps its place, but is hidden while locked.
                 AppShell()
                     .accessibilityHidden(session.isLocked)
+                    // Custom category names, icons and colours, used by every screen.
+                    .task(id: session.user?.id) { try? await session.refreshCategories() }
                     .overlay {
                         if session.isLocked {
                             AppLockView { session.unlock() }

@@ -40,11 +40,21 @@ struct TransactionsView: View {
     @State private var sheet: Sheet?
     @State private var filter: TransactionFilter = .all
     @State private var searchText = ""
+    /// The filter sheet's choices, applied by the backend.
+    @State private var filters = TransactionFilters()
+    /// What the backend returned for `filters`; nil until it answers (or with no filters).
+    @State private var filtered: [APIPersonalExpense]?
+    @State private var isShowingFilters = false
     /// Why a tapped row can't be edited; nil when no note is showing.
     @State private var lockedNote: String?
 
+    /// The entries the list starts from: everything, or the backend's filtered list.
+    private var listed: [APIPersonalExpense] {
+        filters.isActive ? (filtered ?? []) : expenses
+    }
+
     private var sections: [TransactionSection] {
-        PersonalExpenseLedger.sections(PersonalExpenseLedger.visible(expenses, filter: filter, search: searchText))
+        PersonalExpenseLedger.sections(PersonalExpenseLedger.visible(listed, filter: filter, search: searchText))
     }
 
     var body: some View {
@@ -58,7 +68,13 @@ struct TransactionsView: View {
                     sheet = .add
                 }
 
-                FilterBar(filter: $filter, searchText: $searchText)
+                FilterBar(filter: $filter, searchText: $searchText, activeFilters: filters.activeCount) {
+                    isShowingFilters = true
+                }
+
+                if filters.isActive {
+                    ActiveFiltersRow(filters: filters) { filters = TransactionFilters() }
+                }
 
                 SummaryCard(summary: PersonalExpenseLedger.summary(expenses))
 
@@ -66,7 +82,7 @@ struct TransactionsView: View {
                     Text(errorMessage)
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.red)
-                } else if !hasLoaded {
+                } else if !hasLoaded || (filters.isActive && filtered == nil) {
                     ProgressView().frame(maxWidth: .infinity)
                 } else if sections.isEmpty {
                     Text(expenses.isEmpty ? "No entries yet. Tap Add to record income or an expense." : "Nothing matches.")
@@ -76,7 +92,7 @@ struct TransactionsView: View {
 
                 ForEach(sections) { section in
                     MonthSectionCard(section: section) { item in
-                        guard let expense = expenses.first(where: { $0.id == item.expenseId }) else { return }
+                        guard let expense = listed.first(where: { $0.id == item.expenseId }) else { return }
                         if expense.isEditable {
                             sheet = .edit(expense)
                         } else {
@@ -90,6 +106,12 @@ struct TransactionsView: View {
         .scrollIndicators(.hidden)
         .refreshable { await load() }
         .task { await load() }
+        // Show the spinner rather than the last filters' results while new ones load.
+        .onChange(of: filters) { _, _ in filtered = nil }
+        .task(id: filters) { await loadFiltered() }
+        .sheet(isPresented: $isShowingFilters) {
+            TransactionFiltersSheet(filters: $filters)
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .add:
@@ -115,6 +137,25 @@ struct TransactionsView: View {
             errorMessage = error.localizedDescription
         } catch {}
         hasLoaded = true
+        if filters.isActive { await loadFiltered() }
+    }
+
+    /// Asks the backend for the entries matching the filter sheet.
+    private func loadFiltered() async {
+        guard filters.isActive else {
+            filtered = nil
+            return
+        }
+        let wanted = filters
+        do {
+            let result = try await session.personalExpenses(filters: wanted)
+            // A newer choice may have replaced these filters while the request was out.
+            guard wanted == filters else { return }
+            filtered = result
+            errorMessage = nil
+        } catch where !error.isCancellation {
+            errorMessage = error.localizedDescription
+        } catch {}
     }
 }
 
@@ -123,6 +164,9 @@ struct TransactionsView: View {
 private struct FilterBar: View {
     @Binding var filter: TransactionFilter
     @Binding var searchText: String
+    /// How many filter-sheet filters are on, shown as a badge on the button.
+    let activeFilters: Int
+    let onShowFilters: () -> Void
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -183,21 +227,67 @@ private struct FilterBar: View {
     }
 
     private var filterButton: some View {
-        Button {
-            // TODO: Present advanced filters.
-        } label: {
+        Button(action: onShowFilters) {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.navy)
+                .foregroundStyle(activeFilters > 0 ? .white : Theme.navy)
                 .frame(width: 42, height: 42)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(activeFilters > 0 ? Theme.purple : Theme.card,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Theme.border, lineWidth: 1)
+                        .stroke(activeFilters > 0 ? .clear : Theme.border, lineWidth: 1)
                 )
+                .overlay(alignment: .topTrailing) {
+                    if activeFilters > 0 {
+                        Text("\(activeFilters)")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.purple)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(.white, in: Circle())
+                            .overlay(Circle().stroke(Theme.purple, lineWidth: 1.5))
+                            .offset(x: 6, y: -6)
+                    }
+                }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Filters")
+        .accessibilityValue(activeFilters > 0 ? "\(activeFilters) on" : "Off")
+    }
+}
+
+/// What the filter sheet has applied, with a way to clear it.
+private struct ActiveFiltersRow: View {
+    let filters: TransactionFilters
+    let onClear: () -> Void
+
+    private var labels: [String] {
+        var labels: [String] = []
+        if let category = filters.category { labels.append(category.title) }
+        if let source = filters.source { labels.append(source.filterTitle) }
+        let range = TransactionDateRange.matching(from: filters.from, to: filters.to)
+        if range == .custom {
+            labels.append("\(filters.from ?? "…") to \(filters.to ?? "…")")
+        } else if range != .anyTime {
+            labels.append(range.title)
+        }
+        return labels
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(labels, id: \.self) { label in
+                        SourceTag(text: label, color: Theme.purple)
+                    }
+                }
+            }
+            Button("Clear", action: onClear)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .accessibilityLabel("Clear filters")
+        }
     }
 }
 

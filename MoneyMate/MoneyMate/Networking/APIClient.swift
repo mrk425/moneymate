@@ -132,8 +132,33 @@ struct APIClient {
         try await send("PUT", "/api/v1/groups/\(groupId)/expenses/\(expenseId)", body: expense, token: token)
     }
 
-    func personalExpenses(token: String) async throws -> [APIPersonalExpense] {
-        try await allPages("/api/v1/personal-expenses", token: token)
+    func personalExpenses(token: String, filters: TransactionFilters = TransactionFilters()) async throws -> [APIPersonalExpense] {
+        try await allPages("/api/v1/personal-expenses", query: filters.queryItems, token: token)
+    }
+
+    /// Checks (`dryRun`) or imports a CSV file of transactions.
+    func importTransactions(token: String, csv: String, dryRun: Bool) async throws -> APIImportResult {
+        try await send("POST", "/api/v1/personal-expenses/import",
+                       body: TransactionImportRequest(csv: csv, dryRun: dryRun), token: token)
+    }
+
+    // MARK: - Categories
+
+    func categories(token: String) async throws -> [APICategory] {
+        let page: APIPage<APICategory> = try await send("GET", "/api/v1/categories", token: token)
+        return page.items
+    }
+
+    func createCategory(token: String, _ category: CategoryRequest) async throws -> APICategory {
+        try await send("POST", "/api/v1/categories", body: category, token: token)
+    }
+
+    func updateCategory(token: String, id: Int64, _ category: CategoryRequest) async throws -> APICategory {
+        try await send("PUT", "/api/v1/categories/\(id)", body: category, token: token)
+    }
+
+    func deleteCategory(token: String, id: Int64) async throws {
+        try await sendEmpty("DELETE", "/api/v1/categories/\(id)", token: token)
     }
 
     func createPersonalExpense(token: String, expense: PersonalExpenseRequest) async throws -> APIPersonalExpense {
@@ -347,12 +372,16 @@ struct APIClient {
     }
 
     /// List routes cap `page_size` at 100, so keep asking until a short page comes back.
-    private func allPages<Item: Decodable>(_ path: String, token: String) async throws -> [Item] {
+    private func allPages<Item: Decodable>(_ path: String, query: [URLQueryItem] = [],
+                                           token: String) async throws -> [Item] {
         let pageSize = 100
         var items: [Item] = []
         var page = 1
         while true {
-            let result: APIPage<Item> = try await send("GET", "\(path)?page=\(page)&page_size=\(pageSize)", token: token)
+            var components = URLComponents()
+            components.queryItems = query + [URLQueryItem(name: "page", value: "\(page)"),
+                                             URLQueryItem(name: "page_size", value: "\(pageSize)")]
+            let result: APIPage<Item> = try await send("GET", path + (components.string ?? ""), token: token)
             items += result.items
             if result.items.count < pageSize { return items }
             page += 1
