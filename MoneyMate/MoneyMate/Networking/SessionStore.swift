@@ -143,10 +143,15 @@ final class SessionStore {
         try await authorized { api, token in try await api.expenses(token: token, groupId: groupId) }
     }
 
-    func createExpense(groupId: Int64, expense: ExpenseCreateRequest) async throws {
-        _ = try await authorized { api, token in
+    @discardableResult
+    func createExpense(groupId: Int64, expense: ExpenseCreateRequest) async throws -> APIExpense {
+        try await authorized { api, token in
             try await api.createExpense(token: token, groupId: groupId, expense: expense)
         }
+    }
+
+    func scanReceipt(image: ReceiptFile) async throws -> APIReceiptScan {
+        try await authorized { api, token in try await api.scanReceipt(token: token, image: image) }
     }
 
     func personalExpenses(filters: TransactionFilters = TransactionFilters()) async throws -> [APIPersonalExpense] {

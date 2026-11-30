@@ -577,6 +577,17 @@ private struct AddExpenseSheet: View {
     @State private var errorMessage: String?
     @State private var isSaving = false
 
+    // Receipt: a photo or camera scan, read by the backend's OCR into editable items.
+    @State private var receiptImage: UIImage?
+    @State private var receiptFile: ReceiptFile?
+    @State private var receiptItems: [ReceiptLineItem] = []
+    @State private var photoItem: PhotosPickerItem?
+    @State private var isShowingCamera = false
+    @State private var isReadingReceipt = false
+    @State private var receiptMessage: String?
+    /// Set once the expense is saved but its receipt didn't upload, so Save only retries that.
+    @State private var savedExpenseId: Int64?
+
     init(groupId: Int64, currentUserId: Int64, members: [APIGroupMember],
          existing: APIExpense? = nil, onAdded: @escaping () async -> Void) {
         self.groupId = groupId
@@ -589,7 +600,13 @@ private struct AddExpenseSheet: View {
 
     var body: some View {
         FormSheet(title: existing == nil ? "Add Expense" : "Edit Expense",
-                  isSaving: isSaving, errorMessage: errorMessage) {
+                  isSaving: isSaving || isReadingReceipt, errorMessage: errorMessage) {
+            receiptSection
+
+            if !receiptItems.isEmpty {
+                itemsSection
+            }
+
             Section {
                 TextField("Title", text: $title)
                 TextField("Amount", text: $amount)
@@ -648,6 +665,181 @@ private struct AddExpenseSheet: View {
             guard newMode == .custom else { return }
             for id in excluded where (customAmounts[id] ?? "").isEmpty { customAmounts[id] = "0" }
         }
+        .onChange(of: receiptItems) { _, _ in applyItemSplit() }
+        .onChange(of: amount) { _, _ in applyItemSplit() }
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            photoItem = nil
+            Task { await usePhoto(item) }
+        }
+        .fullScreenCover(isPresented: $isShowingCamera) {
+            ReceiptCameraScanner { image in
+                isShowingCamera = false
+                if let image { Task { await read(image) } }
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    // MARK: Receipt
+
+    @ViewBuilder
+    private var receiptSection: some View {
+        Section {
+            if let receiptImage {
+                HStack(spacing: 14) {
+                    Image(uiImage: receiptImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Receipt photo")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text(isReadingReceipt ? "Reading the items…" : "Attached when you save")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    Spacer()
+                    if isReadingReceipt {
+                        ProgressView()
+                    } else {
+                        Button("Remove", role: .destructive, action: removeReceipt)
+                            .buttonStyle(.borderless)
+                            .accessibilityIdentifier("receipt.remove")
+                    }
+                }
+            }
+            if ReceiptCameraScanner.isAvailable {
+                Button {
+                    isShowingCamera = true
+                } label: {
+                    Label(receiptImage == nil ? "Scan Receipt" : "Scan Again", systemImage: "doc.viewfinder")
+                }
+                .disabled(isReadingReceipt)
+                .accessibilityIdentifier("receipt.scan")
+            }
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                Label(receiptImage == nil ? "Upload Receipt Photo" : "Choose Another Photo", systemImage: "photo")
+            }
+            .disabled(isReadingReceipt)
+            .accessibilityIdentifier("receipt.photo")
+        } header: {
+            Text("Receipt")
+        } footer: {
+            if let receiptMessage {
+                Text(receiptMessage)
+            } else if receiptImage == nil {
+                Text("Scan or upload a receipt and MoneyMate lists its items and fills in the amount.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var itemsSection: some View {
+        Section {
+            ForEach($receiptItems) { $item in
+                ReceiptItemRow(item: $item, members: members, label: label)
+            }
+            .onDelete { receiptItems.remove(atOffsets: $0) }
+            Button {
+                receiptItems.append(ReceiptLineItem(name: "", price: ""))
+            } label: {
+                Label("Add Item", systemImage: "plus")
+            }
+            .accessibilityIdentifier("receipt.addItem")
+        } header: {
+            Text("Items")
+        } footer: {
+            itemsFooter
+        }
+    }
+
+    @ViewBuilder
+    private var itemsFooter: some View {
+        let total = ReceiptScan.total(receiptItems)
+        VStack(alignment: .leading, spacing: 6) {
+            if let total {
+                HStack {
+                    Text("Items total \(Money.decimal(total).currency())")
+                    if total > 0 && Money.cents(from: amount) != total {
+                        Button("Use as amount") { amount = Money.text(total) }
+                            .font(.footnote.weight(.semibold))
+                            .accessibilityIdentifier("receipt.useTotal")
+                    }
+                }
+            } else {
+                Text("Fix the prices marked in red.").foregroundStyle(Theme.red)
+            }
+            if ReceiptScan.hasAssignedItems(receiptItems), let amountCents = Money.cents(from: amount),
+               ReceiptScan.shares(totalCents: amountCents, items: receiptItems, sharers: sharers) == nil {
+                Text("The items given to people come to more than the amount.").foregroundStyle(Theme.red)
+            } else {
+                Text("Untick lines that aren't items. Give an item to one person, or leave it Shared; tax and anything else in the amount is shared.")
+            }
+        }
+    }
+
+    /// Everyone in the split who shares the items not given to one person.
+    private var sharers: [Int64] {
+        members.map(\.id).filter { !excluded.contains($0) }
+    }
+
+    /// When items are given to people, the split follows them: their items, plus an equal part
+    /// of everything shared.
+    private func applyItemSplit() {
+        guard ReceiptScan.hasAssignedItems(receiptItems), let total = Money.cents(from: amount),
+              let shares = ReceiptScan.shares(totalCents: total, items: receiptItems, sharers: sharers) else { return }
+        mode = .custom
+        customAmounts = Dictionary(uniqueKeysWithValues: members.map { member in
+            (member.id, shares[member.id].map(Money.text) ?? "0")
+        })
+    }
+
+    private func usePhoto(_ item: PhotosPickerItem) async {
+        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+            receiptMessage = "That photo couldn't be opened."
+            return
+        }
+        await read(image)
+    }
+
+    /// Keeps the photo to attach on save and asks the backend's OCR for its items.
+    private func read(_ image: UIImage) async {
+        guard let file = ReceiptImage.jpeg(from: image) else {
+            receiptMessage = "That photo is too large to upload."
+            return
+        }
+        receiptImage = image
+        receiptFile = file
+        receiptMessage = nil
+        isReadingReceipt = true
+        defer { isReadingReceipt = false }
+        do {
+            let scan = try await session.scanReceipt(image: file)
+            // A newer photo replaced this one while it was being read.
+            guard receiptFile == file else { return }
+            receiptItems = ReceiptScan.items(from: scan)
+            if receiptItems.isEmpty {
+                receiptMessage = "No items found on this receipt. Enter the amount yourself; the photo is still attached."
+                return
+            }
+            if let total = ReceiptScan.total(receiptItems), total > 0 { amount = Money.text(total) }
+            if title.trimmingCharacters(in: .whitespaces).isEmpty, let suggested = ReceiptScan.suggestedTitle(from: scan.rawText) {
+                title = suggested
+            }
+            receiptMessage = "Found \(receiptItems.count) \(receiptItems.count == 1 ? "item" : "items"). Check them below."
+        } catch where !error.isCancellation {
+            guard receiptFile == file else { return }
+            receiptMessage = "Couldn't read the items (\(error.localizedDescription)) Enter them yourself; the photo is still attached."
+        } catch {}
+    }
+
+    private func removeReceipt() {
+        receiptImage = nil
+        receiptFile = nil
+        receiptItems = []
+        receiptMessage = nil
     }
 
     /// Fills the form from `existing` once. An even split shows as "Equally" with the same
@@ -763,8 +955,17 @@ private struct AddExpenseSheet: View {
     }
 
     private func save() async {
+        // The expense saved but its receipt didn't upload: only retry the upload.
+        if let savedExpenseId {
+            await attachReceipt(to: savedExpenseId)
+            return
+        }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Items from a receipt go after anything the user wrote, replacing an older item list.
+        let note = description.components(separatedBy: "Receipt items:").first ?? description
+        let trimmedDescription = receiptItems.isEmpty
+            ? description.trimmingCharacters(in: .whitespacesAndNewlines)
+            : ReceiptScan.description(receiptItems, note: note)
         // Same limits as Validation.cc validateExpenseCreate (measured in UTF-8 bytes).
         guard !trimmedTitle.isEmpty, trimmedTitle.utf8.count <= 100 else {
             errorMessage = "Title must be 1 to 100 characters."
@@ -776,6 +977,15 @@ private struct AddExpenseSheet: View {
         }
         guard let amountCents = Money.cents(from: amount) else {
             errorMessage = "Enter a valid amount, like 12.50."
+            return
+        }
+        if !receiptItems.isEmpty && ReceiptScan.total(receiptItems) == nil {
+            errorMessage = "Fix the item prices marked in red, or delete those items."
+            return
+        }
+        if ReceiptScan.hasAssignedItems(receiptItems)
+            && ReceiptScan.shares(totalCents: amountCents, items: receiptItems, sharers: sharers) == nil {
+            errorMessage = "The items given to people come to more than the amount."
             return
         }
         guard let splits = makeSplits(amountCents: amountCents) else { return }
@@ -790,16 +1000,91 @@ private struct AddExpenseSheet: View {
                 amountCents: amountCents,
                 paidByUserId: paidByUserId,
                 splits: splits)
+            let expenseId: Int64
             if let existing {
                 try await session.updateExpense(groupId: groupId, expenseId: existing.id, expense: request)
+                expenseId = existing.id
             } else {
-                try await session.createExpense(groupId: groupId, expense: request)
+                expenseId = try await session.createExpense(groupId: groupId, expense: request).id
+            }
+            if receiptFile != nil {
+                savedExpenseId = expenseId
+                await attachReceipt(to: expenseId)
+                return
             }
             await onAdded()
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func attachReceipt(to expenseId: Int64) async {
+        guard let receiptFile else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await session.uploadReceipt(groupId: groupId, expenseId: expenseId, file: receiptFile)
+            await onAdded()
+            dismiss()
+        } catch {
+            errorMessage = "The expense was saved, but the receipt couldn't be attached: \(error.localizedDescription) "
+                + "Tap Save to try again, or Cancel to keep the expense without it."
+        }
+    }
+}
+
+/// One editable receipt line: include it, fix its name or price, and say who it's for.
+private struct ReceiptItemRow: View {
+    @Binding var item: ReceiptLineItem
+    let members: [APIGroupMember]
+    let label: (APIGroupMember) -> String
+
+    private var assigneeTitle: String {
+        guard let id = item.assignee, let member = members.first(where: { $0.id == id }) else { return "Shared" }
+        return label(member)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Button {
+                    item.isIncluded.toggle()
+                } label: {
+                    Image(systemName: item.isIncluded ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 20))
+                        .foregroundStyle(item.isIncluded ? Theme.purple : Theme.secondaryText)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(item.isIncluded ? "Included" : "Left out")
+                TextField("Item", text: $item.name)
+                    .foregroundStyle(item.isIncluded ? Theme.navy : Theme.secondaryText)
+                TextField("0.00", text: $item.price)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 80)
+                    .foregroundStyle(item.isIncluded && item.cents == nil ? Theme.red : Theme.navy)
+            }
+            HStack {
+                if let note = item.unitNote {
+                    Text(note)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondaryText)
+                }
+                Spacer()
+                Menu {
+                    Button("Shared") { item.assignee = nil }
+                    ForEach(members) { member in
+                        Button(label(member)) { item.assignee = member.id }
+                    }
+                } label: {
+                    Label(assigneeTitle, systemImage: item.assignee == nil ? "person.2.fill" : "person.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .disabled(!item.isIncluded)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 

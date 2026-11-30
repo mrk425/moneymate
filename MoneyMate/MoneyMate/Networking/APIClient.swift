@@ -305,6 +305,12 @@ struct APIClient {
         try await upload(file, to: "/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt", token: token)
     }
 
+    /// Reads a receipt photo with OCR and suggests its items. Nothing is saved. The first scan
+    /// after the server starts loads the OCR models, which can take half a minute or more.
+    func scanReceipt(token: String, image: ReceiptFile) async throws -> APIReceiptScan {
+        try await upload(image, to: "/api/v1/receipts/scan", field: "image", timeout: 200, token: token)
+    }
+
     func receipt(token: String, groupId: Int64, expenseId: Int64) async throws -> ReceiptFile {
         try await download("/api/v1/groups/\(groupId)/expenses/\(expenseId)/receipt",
                            filename: "receipt-\(expenseId)", token: token)
@@ -329,11 +335,13 @@ struct APIClient {
     }
 
     /// Sends one file as the single `file` part the receipt and proof routes expect.
-    private func upload<Response: Decodable>(_ file: ReceiptFile, to path: String, token: String) async throws -> Response {
+    private func upload<Response: Decodable>(_ file: ReceiptFile, to path: String, field: String = "file",
+                                             timeout: TimeInterval? = nil, token: String) async throws -> Response {
         var request = try makeRequest("POST", path, token: token)
+        if let timeout { request.timeoutInterval = timeout }
         let boundary = "MoneyMate-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Self.multipartBody(file, boundary: boundary)
+        request.httpBody = Self.multipartBody(file, boundary: boundary, field: field)
         let (data, status) = try await perform(request)
         return try Self.decode(Response.self, status: status, data: data)
     }
@@ -418,11 +426,12 @@ struct APIClient {
         return (data, http)
     }
 
-    /// The single `file` part the receipt route expects.
-    static func multipartBody(_ file: ReceiptFile, boundary: String) -> Data {
+    /// The single file part an upload route expects: `file` for receipts and proofs, `image`
+    /// for receipt scans.
+    static func multipartBody(_ file: ReceiptFile, boundary: String, field: String = "file") -> Data {
         var body = Data()
         body.append(Data("--\(boundary)\r\n".utf8))
-        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(file.filename)\"\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"\(field)\"; filename=\"\(file.filename)\"\r\n".utf8))
         body.append(Data("Content-Type: \(file.contentType)\r\n\r\n".utf8))
         body.append(file.data)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))

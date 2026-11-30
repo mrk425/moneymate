@@ -7,5 +7,9 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>MoneyMate uses the camera to scan receipts.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MoneyMate connects to the MoneyMate server running on your computer.</string>
 </dict>
 </plist>

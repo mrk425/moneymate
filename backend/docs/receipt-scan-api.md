@@ -2,8 +2,13 @@
 
 `POST /api/v1/receipts/scan` reads a receipt photo with PaddleOCR and returns suggested
 items. It is a **preview**: nothing is written to the database, and the uploaded image
-is deleted before the response is sent. The app lets the user edit the items, then
-saves a normal expense.
+is deleted before the response is sent.
+
+The app uses it in a group's **Add Expense** sheet: the user scans a receipt with the camera
+or uploads a photo, edits the suggested items (lines that look like payments, discounts or
+weights start unticked), and can give items to one person. The amount, the split and the
+expense description follow the items, and the photo is attached as the expense's receipt
+when it is saved.
 
 Requires `Authorization: Bearer <token>`.
 
@@ -66,7 +71,7 @@ models (downloaded during `docker build`), so nothing else is needed.
 
 ```sh
 cd backend/paddle_ocr
-python3.12 -m venv .venv_paddleocr
+python3.12 -m venv .venv_paddleocr   # python3.11 works too
 .venv_paddleocr/bin/pip install -r requirements.txt
 .venv_paddleocr/bin/python ocr_receipt.py samples/groceryrec1.jpeg   # downloads models, prints {"boxes":[...]}
 ```

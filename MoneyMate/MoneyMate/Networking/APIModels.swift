@@ -852,6 +852,31 @@ struct APIReceipt: Decodable {
 }
 
 /// A receipt on its way to or from the server.
+/// POST /api/v1/receipts/scan: the items OCR found on a receipt photo. A suggestion only;
+/// see backend/docs/receipt-scan-api.md.
+struct APIReceiptScan: Decodable, Equatable {
+    struct Item: Decodable, Equatable {
+        let name: String
+        /// Dollars, unlike the cents used everywhere else.
+        let price: Double
+        /// e.g. "0.290 kg @ $4.39/kg".
+        var unitNote: String? = nil
+
+        enum CodingKeys: String, CodingKey {
+            case name, price
+            case unitNote = "unit_note"
+        }
+    }
+
+    let items: [Item]
+    let rawText: String
+
+    enum CodingKeys: String, CodingKey {
+        case items
+        case rawText = "raw_text"
+    }
+}
+
 struct ReceiptFile: Equatable {
     /// Same limit as ReceiptStorageService.
     static let maxBytes = 5 * 1024 * 1024
