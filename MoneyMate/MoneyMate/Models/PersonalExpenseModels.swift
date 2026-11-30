@@ -8,6 +8,50 @@
 
 import Foundation
 
+/// Where a personal entry came from (`source_type` in personal-expenses-api.md).
+/// Group shares and settlement entries are created by the backend when a group
+/// expense is split or a settlement is recorded, so they appear in the user's own
+/// spending and budgets without the user entering them.
+enum EntrySource: String, CaseIterable, Identifiable {
+    case personal
+    case recurring
+    case groupShare = "group_share"
+    case groupSettlement = "group_settlement"
+
+    var id: Self { self }
+
+    /// Shown as a tag on the row. Nil for a plain personal entry, which needs no
+    /// explaining.
+    var tag: String? {
+        switch self {
+        case .personal: nil
+        case .recurring: "Recurring"
+        case .groupShare: "Group share"
+        case .groupSettlement: "Settled up"
+        }
+    }
+
+    /// True when the user may change or delete the entry. The backend owns group
+    /// shares and settlement entries and refuses edits to them.
+    var isEditable: Bool {
+        switch self {
+        case .personal, .recurring: true
+        case .groupShare, .groupSettlement: false
+        }
+    }
+
+    /// Why the entry cannot be edited here, for the note shown when one is tapped.
+    var lockedReason: String? {
+        switch self {
+        case .personal, .recurring: nil
+        case .groupShare:
+            "This is your share of a group expense. Change it in the group that recorded it."
+        case .groupSettlement:
+            "This came from settling up in a group, so it can't be changed here."
+        }
+    }
+}
+
 enum EntryType: String, CaseIterable, Identifiable {
     case expense, income
 
@@ -54,7 +98,8 @@ enum PersonalExpenseLedger {
                                category: TransactionCategory(serverName: expense.category),
                                date: CalendarDay.date(from: expense.date, calendar: calendar) ?? .now,
                                amount: expense.isIncome ? amount : -amount,
-                               expenseId: expense.id)
+                               expenseId: expense.id,
+                               source: expense.source)
     }
 
     /// Only entries matching the filter and search text (title or category, case-insensitive).
@@ -112,7 +157,15 @@ enum PersonalExpenseLedger {
         let thisMonth = net(monthsAgo: 0)
         let lastMonth = net(monthsAgo: 1)
         let change = lastMonth == 0 ? 0 : Double(thisMonth - lastMonth) / Double(abs(lastMonth))
+        // Part of the spending above is the user's share of group expenses, which the
+        // backend adds to their personal spending and budgets (story #18). Reported
+        // separately so this screen's total matches the dashboard's and the user can
+        // see where the difference from their own entries comes from.
+        let groupShare = expenses
+            .filter { !$0.isIncome && ($0.source == .groupShare || $0.source == .groupSettlement) }
+            .reduce(Decimal(0)) { $0 + Money.decimal($1.amountCents) }
         return TransactionsSummary(totalIncome: income, totalExpenses: spending,
-                                   netBalance: income - spending, netChange: change)
+                                   netBalance: income - spending, netChange: change,
+                                   groupShareExpenses: groupShare)
     }
 }

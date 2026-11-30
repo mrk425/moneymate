@@ -157,16 +157,22 @@ struct APIPersonalExpense: Decodable, Identifiable, Equatable {
     let createdAt: String
     /// "expense" or "income".
     var type: String = EntryType.expense.rawValue
-    /// "personal", "recurring", "group_share" or "group_settlement". Missing on older servers.
+    /// Where the entry came from: "personal", "recurring", "group_share" or
+    /// "group_settlement". Optional so a server that doesn't send it still decodes.
     var sourceType: String? = nil
     /// The budget this entry is explicitly counted in, if any.
     var budgetId: Int64? = nil
 
     var isIncome: Bool { type == EntryType.income.rawValue }
 
-    /// Group shares and settlement entries come from the group screens; the backend refuses
-    /// to change their amount, date or title (422 group_share_immutable / settlement_expense_immutable).
-    var isEditable: Bool { sourceType != "group_share" && sourceType != "group_settlement" }
+    /// The entry's origin. Anything unrecognised counts as a personal entry, so a
+    /// newer backend can add a source without breaking the screen.
+    var source: EntrySource { EntrySource(rawValue: sourceType ?? "") ?? .personal }
+
+    /// False for the entries the server owns: a share of a group expense, or a
+    /// historical settlement entry. Editing either is refused with
+    /// `group_share_immutable` / `settlement_expense_immutable`.
+    var isEditable: Bool { source.isEditable }
 
     enum CodingKeys: String, CodingKey {
         case id, title, category, date, type
@@ -338,12 +344,20 @@ struct APIContributionResult: Decodable {
 
 /// A budget or goal alert from GET /api/v1/notifications (stories #9 and #13).
 struct APINotification: Decodable, Identifiable, Equatable {
+    static let budgetWarningType = "budget_80_percent"
+    static let budgetReachedType = "budget_100_percent"
+
     let id: Int64
     /// e.g. "budget_80_percent", "budget_100_percent", "goal_80_percent", "goal_100_percent".
     let type: String
     let message: String
     let isRead: Bool
     let createdAt: String
+
+    /// The budget alerts shown on the Budgets screen (story #9); goal alerts only go to the bell.
+    var isBudgetAlert: Bool {
+        type == Self.budgetWarningType || type == Self.budgetReachedType
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, type, message
@@ -765,6 +779,12 @@ struct APIDashboard: Decodable, Equatable {
     let budgetCents: Int64?
     /// Nil when there is no budget. Negative when over budget.
     let remainingBudgetCents: Int64?
+    /// The budget month the monthly budget is measured over, "YYYY-MM-DD". Differs from the
+    /// calendar month when the user's budget month starts on another day. Missing on older servers.
+    var budgetPeriodStart: String? = nil
+    var budgetPeriodEnd: String? = nil
+    /// Spending in that budget month; equals `totalSpentCents` for a calendar month.
+    var budgetSpentCents: Int64? = nil
     let groups: [Group]
 
     enum CodingKeys: String, CodingKey {
@@ -775,6 +795,9 @@ struct APIDashboard: Decodable, Equatable {
         case totalIncomeCents = "total_income_cents"
         case budgetCents = "budget_cents"
         case remainingBudgetCents = "remaining_budget_cents"
+        case budgetPeriodStart = "budget_period_start"
+        case budgetPeriodEnd = "budget_period_end"
+        case budgetSpentCents = "budget_spent_cents"
     }
 }
 

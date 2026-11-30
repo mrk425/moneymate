@@ -3,7 +3,8 @@
 //  MoneyMate
 //
 //  Stories #9 and #13: the budget alerts (80% and 100% of a limit) and savings goal alerts the
-//  backend creates, from GET /api/v1/notifications. The bell sits on the Dashboard with the
+//  backend creates, from GET /api/v1/notifications, plus the weekly summary and bill reminders it
+//  writes on a schedule when those settings are on. The bell sits on the Dashboard with the
 //  number of unread alerts; tapping an alert marks it read.
 //
 
@@ -11,7 +12,7 @@ import SwiftUI
 
 /// What an alert looks like, from its backend `type`.
 enum NotificationStyle {
-    case budgetWarning, budgetOver, goalProgress, goalReached, other
+    case budgetWarning, budgetOver, goalProgress, goalReached, weeklySummary, billReminder, other
 
     init(type: String) {
         switch type {
@@ -19,6 +20,8 @@ enum NotificationStyle {
         case "budget_100_percent": self = .budgetOver
         case "goal_80_percent": self = .goalProgress
         case "goal_100_percent": self = .goalReached
+        case "weekly_summary": self = .weeklySummary
+        case "bill_reminder": self = .billReminder
         default: self = .other
         }
     }
@@ -29,6 +32,8 @@ enum NotificationStyle {
         case .budgetOver: "exclamationmark.octagon.fill"
         case .goalProgress: "target"
         case .goalReached: "checkmark.seal.fill"
+        case .weeklySummary: "chart.bar.fill"
+        case .billReminder: "calendar.badge.clock"
         case .other: "bell.fill"
         }
     }
@@ -39,6 +44,8 @@ enum NotificationStyle {
         case .budgetOver: Theme.red
         case .goalProgress: Theme.purple
         case .goalReached: Theme.green
+        case .weeklySummary: Theme.teal
+        case .billReminder: Theme.pink
         case .other: Theme.blue
         }
     }
@@ -49,6 +56,8 @@ enum NotificationStyle {
         case .budgetOver: "Budget reached"
         case .goalProgress: "Goal at 80%"
         case .goalReached: "Goal reached"
+        case .weeklySummary: "Weekly summary"
+        case .billReminder: "Bill due soon"
         case .other: "Notification"
         }
     }

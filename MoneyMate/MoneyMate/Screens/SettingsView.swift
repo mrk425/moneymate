@@ -20,6 +20,7 @@ struct SettingsView: View {
     @State private var isEditingProfile = false
     @State private var isExportingData = false
     @State private var isShowingHelp = false
+    @State private var isConfirmingLock = false
 
     private let defaultCurrencies = ["USD", "CAD", "EUR", "GBP", "INR"]
 
@@ -47,7 +48,8 @@ struct SettingsView: View {
                 }
 
                 SettingsCard(title: "Preferences") {
-                    SettingsRow(icon: "dollarsign.circle.fill", color: Theme.green, title: "Currency") {
+                    SettingsRow(icon: "dollarsign.circle.fill", color: Theme.green, title: "Currency",
+                                subtitle: "How amounts are shown; nothing is converted") {
                         Picker("Currency", selection: $preferences.currency) {
                             ForEach(currencies, id: \.self) { Text($0) }
                         }
@@ -55,7 +57,8 @@ struct SettingsView: View {
                         .tint(Theme.purple)
                     }
                     SettingsDivider()
-                    SettingsRow(icon: "calendar", color: Theme.blue, title: "Budget month starts on") {
+                    SettingsRow(icon: "calendar", color: Theme.blue, title: "Budget month starts on",
+                                subtitle: "Monthly budgets reset on this day") {
                         Picker("Budget month starts on", selection: $preferences.monthStartDay) {
                             ForEach(UserPreferences.monthStartDays, id: \.self) { day in
                                 Text("Day \(day)").tag(day)
@@ -66,7 +69,8 @@ struct SettingsView: View {
                     }
                     SettingsDivider()
                     SettingsRow(icon: "faceid", color: Theme.purple, title: "Lock with Face ID") {
-                        Toggle("Lock with Face ID", isOn: $preferences.faceIDLock).labelsHidden()
+                        Toggle("Lock with Face ID", isOn: faceIDLock).labelsHidden()
+                            .disabled(isConfirmingLock)
                     }
                 }
 
@@ -82,12 +86,12 @@ struct SettingsView: View {
                     }
                     SettingsDivider()
                     SettingsRow(icon: "chart.bar.fill", color: Theme.teal, title: "Weekly summary",
-                                subtitle: "A recap of your spending every Monday") {
+                                subtitle: "Last week's spending, in your alerts every Monday") {
                         Toggle("Weekly summary", isOn: $preferences.weeklySummary).labelsHidden()
                     }
                     SettingsDivider()
                     SettingsRow(icon: "bell.fill", color: Theme.pink, title: "Bill reminders",
-                                subtitle: "Before recurring payments are due") {
+                                subtitle: "3 days before a recurring bill is due") {
                         Toggle("Bill reminders", isOn: $preferences.billReminders).labelsHidden()
                     }
                 }
@@ -143,6 +147,31 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $isShowingHelp) {
             HelpSupportSheet()
+        }
+    }
+
+    /// Turning the lock on first checks that this device can unlock it (Face ID, Touch ID or a
+    /// passcode) and that it's really the user, so nobody locks themselves out. Turning it off
+    /// needs no check: the app is already unlocked.
+    private var faceIDLock: Binding<Bool> {
+        Binding {
+            preferences.faceIDLock
+        } set: { isOn in
+            guard isOn else {
+                preferences.faceIDLock = false
+                return
+            }
+            if let reason = DeviceAuthentication.unavailableReason {
+                saveError = "Can't turn on the lock: \(reason)"
+                return
+            }
+            isConfirmingLock = true
+            Task {
+                defer { isConfirmingLock = false }
+                if case .success = await DeviceAuthentication.authenticate() {
+                    preferences.faceIDLock = true
+                }
+            }
         }
     }
 

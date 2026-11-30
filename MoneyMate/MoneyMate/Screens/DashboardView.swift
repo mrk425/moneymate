@@ -130,7 +130,11 @@ struct DashboardView: View {
             if derived.spending.isEmpty {
                 CardMessage(text: "No spending recorded for \(summary.monthTitle).")
             } else {
-                SpendingDonut(spending: derived.spending, total: summary.personalSpent)
+                // The slices are worked out from every expense entry of the month, which
+                // includes the user's shares of group expenses, so the figure in the
+                // middle is the month's whole spending and not just their own entries.
+                SpendingDonut(spending: derived.spending, total: summary.spent,
+                              includesGroupShare: summary.hasGroupSpending)
             }
         }
     }
@@ -402,15 +406,19 @@ private struct MonthlyBudgetContent: View {
 
     private var footnote: String {
         guard let remaining = summary.remaining else { return "" }
+        // A budget month that doesn't start on the 1st says when it ends instead of "this month".
+        let period = summary.budgetPeriodEnd
+            .flatMap { CalendarDay.date(from: $0, calendar: BudgetPeriod.utcCalendar) }
+            .map { "until \(BudgetPeriod.shortDate($0))" } ?? "this month"
         return summary.isOverBudget
-            ? "\(remaining.magnitude.currency()) over budget this month"
-            : "\(remaining.currency()) left this month"
+            ? "\(remaining.magnitude.currency()) over budget \(period)"
+            : "\(remaining.currency()) left \(period)"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(summary.spent.currency())
+                Text(summary.budgetSpent.currency())
                     .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(Theme.navy)
                 Text("/ \((summary.budget ?? 0).currency())")
@@ -531,8 +539,11 @@ private struct DashboardErrorBanner: View {
 
 private struct SpendingDonut: View {
     let spending: [CategorySpending]
-    /// The total the shares add up to, i.e. the user's own spending this month.
+    /// The total the shares add up to: everything the user spent this month.
     let total: Decimal
+    /// True when part of that total is their share of group expenses, so the label
+    /// below the figure can say so.
+    var includesGroupShare = false
 
     var body: some View {
         HStack(spacing: 24) {
@@ -554,8 +565,9 @@ private struct SpendingDonut: View {
                         .foregroundStyle(Theme.navy)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    Text("Your Spending")
+                    Text(includesGroupShare ? "Spending\nincl. group" : "Your Spending")
                         .font(.system(size: 11))
+                        .multilineTextAlignment(.center)
                         .foregroundStyle(Theme.secondaryText)
                 }
                 .frame(width: 88)
@@ -699,7 +711,9 @@ private struct CashFlowChart: View {
                 AxisGridLine().foregroundStyle(Theme.border)
                 AxisValueLabel {
                     if let amount = value.as(Double.self) {
-                        Text("$\(amount / 1000, format: .number.precision(.fractionLength(0...1)))k")
+                        // Short form in the user's currency, e.g. "$1.2K" or "CA$800".
+                        Text(amount, format: .currency(code: DisplayCurrency.shared.code)
+                            .notation(.compactName).precision(.fractionLength(0...1)))
                     }
                 }
             }

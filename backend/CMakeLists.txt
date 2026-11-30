@@ -49,6 +49,8 @@ add_library(moneymate_core OBJECT
     src/NotificationRepository.cc
     src/NotificationService.cc
     src/BudgetAlertService.cc
+    src/UserPreferences.cc
+    src/ScheduledNotificationService.cc
     src/ReportService.cc
     src/MonthEndReportService.cc
     src/SpendingService.cc
@@ -125,6 +127,10 @@ if(BUILD_TESTING)
     target_link_libraries(notifications_unit PRIVATE moneymate_core)
     add_executable(budget_alerts_unit tests/budget_alerts_test.cc)
     target_link_libraries(budget_alerts_unit PRIVATE moneymate_core)
+    add_executable(scheduled_notifications_unit tests/scheduled_notifications_test.cc)
+    target_link_libraries(scheduled_notifications_unit PRIVATE moneymate_core)
+    add_executable(budget_month_unit tests/budget_month_test.cc)
+    target_link_libraries(budget_month_unit PRIVATE moneymate_core)
     add_executable(reports_unit tests/reports_test.cc)
     target_link_libraries(reports_unit PRIVATE moneymate_core)
     add_executable(spending_by_category_unit tests/spending_by_category_test.cc)
@@ -167,6 +173,10 @@ if(BUILD_TESTING)
         COMMAND notifications_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME budget_alerts_unit
         COMMAND budget_alerts_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME scheduled_notifications_unit
+        COMMAND scheduled_notifications_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
+    add_test(NAME budget_month_unit
+        COMMAND budget_month_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME reports_unit
         COMMAND reports_unit ${CMAKE_CURRENT_BINARY_DIR}/migrations)
     add_test(NAME spending_by_category_unit

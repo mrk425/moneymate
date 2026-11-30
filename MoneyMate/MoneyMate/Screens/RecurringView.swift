@@ -66,6 +66,12 @@ struct RecurringView: View {
                         }
                     }
                     .cardStyle()
+
+                    // The backend posts each occurrence itself (RecurringExpenseService), so
+                    // there is nothing for the user to record by hand.
+                    Text("Each bill is added to your transactions automatically on its due date.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondaryText)
                 }
             }
             .padding(28)

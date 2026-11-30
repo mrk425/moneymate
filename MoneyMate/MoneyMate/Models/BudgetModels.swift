@@ -11,12 +11,20 @@ import Foundation
 
 /// The current budget period. The backend measures weeks Monday to Sunday and months in UTC,
 /// so these are worked out in UTC too, or a budget could show the wrong week near midnight.
+///
+/// A budget month starts on the user's "Budget month starts on" day and is named after the
+/// month it starts in: with day 15, "2026-11" runs Nov 15 – Dec 14. Day 1 is the calendar month.
 struct BudgetPeriod: Equatable {
-    /// "YYYY-MM".
+    /// "YYYY-MM", the budget month's name.
     let month: String
+    /// First and last day of the budget month, "YYYY-MM-DD".
+    var monthStart: String = ""
+    var monthEnd: String = ""
     /// Monday and Sunday of the week, "YYYY-MM-DD".
     let weekStart: String
     let weekEnd: String
+    /// 1 to 28.
+    var monthStartDay: Int = 1
 
     static let utcCalendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -25,32 +33,75 @@ struct BudgetPeriod: Equatable {
         return calendar
     }()
 
-    static func current(now: Date = .now) -> BudgetPeriod {
+    static func current(now: Date = .now, monthStartDay: Int = 1) -> BudgetPeriod {
         let calendar = utcCalendar
+        let startDay = UserPreferences.monthStartDays.contains(monthStartDay) ? monthStartDay : 1
         let today = calendar.startOfDay(for: now)
         // .weekday is 1 for Sunday ... 7 for Saturday; count back to Monday.
         let daysSinceMonday = (calendar.component(.weekday, from: today) + 5) % 7
         let monday = calendar.date(byAdding: .day, value: -daysSinceMonday, to: today) ?? today
         let sunday = calendar.date(byAdding: .day, value: 6, to: monday) ?? today
-        return BudgetPeriod(month: DashboardAnalytics.monthKey(today, calendar: calendar),
+
+        // Before this month's start day we are still in the budget month that began last month.
+        var parts = calendar.dateComponents([.year, .month, .day], from: today)
+        let startsThisMonth = (parts.day ?? 1) >= startDay
+        parts.day = startDay
+        let thisMonthStart = calendar.date(from: parts) ?? today
+        let monthStart = startsThisMonth
+            ? thisMonthStart
+            : calendar.date(byAdding: .month, value: -1, to: thisMonthStart) ?? today
+        let nextStart = calendar.date(byAdding: .month, value: 1, to: monthStart) ?? today
+        let monthEnd = calendar.date(byAdding: .day, value: -1, to: nextStart) ?? today
+
+        return BudgetPeriod(month: DashboardAnalytics.monthKey(monthStart, calendar: calendar),
+                            monthStart: CalendarDay.text(from: monthStart, calendar: calendar),
+                            monthEnd: CalendarDay.text(from: monthEnd, calendar: calendar),
                             weekStart: CalendarDay.text(from: monday, calendar: calendar),
-                            weekEnd: CalendarDay.text(from: sunday, calendar: calendar))
+                            weekEnd: CalendarDay.text(from: sunday, calendar: calendar),
+                            monthStartDay: startDay)
     }
 
-    /// "This week · Nov 23 – Nov 29" or "November 2026".
+    /// "This week · Nov 23 – Nov 29", and "November 2026" or "Nov 15 – Dec 14".
     func title(for frequency: BudgetFrequency) -> String {
         switch frequency {
         case .monthly:
-            return DashboardSummary.monthTitle(month)
+            guard monthStartDay != 1 else { return DashboardSummary.monthTitle(month) }
+            return Self.range(monthStart, monthEnd) ?? DashboardSummary.monthTitle(month)
         case .weekly:
-            let calendar = Self.utcCalendar
-            var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
-            style.calendar = calendar
-            style.timeZone = calendar.timeZone
-            guard let start = CalendarDay.date(from: weekStart, calendar: calendar),
-                  let end = CalendarDay.date(from: weekEnd, calendar: calendar) else { return "This week" }
-            return "This week · \(start.formatted(style)) – \(end.formatted(style))"
+            return Self.range(weekStart, weekEnd).map { "This week · \($0)" } ?? "This week"
         }
+    }
+
+    /// "Nov 15 – Dec 14".
+    private static func range(_ start: String, _ end: String) -> String? {
+        let calendar = utcCalendar
+        guard let first = CalendarDay.date(from: start, calendar: calendar),
+              let last = CalendarDay.date(from: end, calendar: calendar) else { return nil }
+        return "\(shortDate(first)) – \(shortDate(last))"
+    }
+
+    /// "Dec 14", in UTC like the rest of the budget dates.
+    static func shortDate(_ date: Date) -> String {
+        var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        style.calendar = utcCalendar
+        style.timeZone = utcCalendar.timeZone
+        return date.formatted(style)
+    }
+
+    /// "1st", "2nd", "3rd", "15th", "22nd" for the budget form.
+    static func ordinal(_ day: Int) -> String {
+        let suffix: String
+        switch day % 100 {
+        case 11, 12, 13: suffix = "th"
+        default:
+            switch day % 10 {
+            case 1: suffix = "st"
+            case 2: suffix = "nd"
+            case 3: suffix = "rd"
+            default: suffix = "th"
+            }
+        }
+        return "\(day)\(suffix)"
     }
 }
 

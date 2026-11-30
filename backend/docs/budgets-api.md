@@ -26,6 +26,12 @@ list in one transaction. `frequency` is `weekly` or `monthly`; invalid values re
 keeps the current frequency. Every response includes the stored frequency. Weeks run Monday
 through Sunday in UTC. The overall limit is the sum of all category amounts, including `other`.
 
+Monthly budgets run over the user's budget month. It starts on the profile preference
+`month_start_day` (1 to 28; missing or out of range means 1) and ends the day before that day in the
+next month, e.g. Nov 15 – Dec 14. A budget month is named after the month it starts in, so with
+the default of 1 it is exactly the calendar month. Reports, budget alerts and the dashboard's
+remaining budget all use it.
+
 ## Routes
 
 - `GET /api/v1/budgets?page=1&page_size=50` returns the standard paginated list.

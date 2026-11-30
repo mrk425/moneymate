@@ -3,6 +3,7 @@
 #include "moneymate/Database.h"
 #include "moneymate/BudgetPeriod.h"
 #include "moneymate/Errors.h"
+#include "moneymate/UserPreferences.h"
 
 #include <iomanip>
 #include <limits>
@@ -48,19 +49,24 @@ Json::Value build(std::int64_t user_id, std::int64_t budget_id,
         "e.source_group_expense_id IS NOT NULL OR "
         "e.source_recurring_expense_id IS NOT NULL) AND e.category = c.category "
         "AND e.user_id = ? AND e.type = 'expense' ") +
-        (frequency == "weekly"
-             ? "AND substr(e.date, 1, 10) >= ? AND substr(e.date, 1, 10) < ? "
-             : "AND substr(e.date, 1, 7) = ? ") +
+        "AND substr(e.date, 1, 10) >= ? AND substr(e.date, 1, 10) < ? "
         "WHERE c.budget_id = ? GROUP BY c.category, c.planned_amount_cents ORDER BY c.category";
-    const auto rows = frequency == "weekly"
-        ? client->execSqlSync(sql, user_id, period, weekForDate(period).next_start, budget_id)
-        : client->execSqlSync(sql, user_id, period, budget_id);
+    // A monthly period is the budget month named `period`, which starts on the user's
+    // "Budget month starts on" day (the 1st unless they changed it).
+    const auto range = frequency == "weekly"
+        ? weekForDate(period)
+        : budgetMonth(std::stoi(period.substr(0, 4)), std::stoi(period.substr(5, 2)),
+                      monthStartDay(client, user_id));
+    const auto rows = client->execSqlSync(sql, user_id, range.start, range.next_start, budget_id);
 
     Json::Value report(Json::objectValue);
     report["period"] = period;
     if (frequency == "weekly") {
         report["week_start"] = period;
-        report["week_end"] = weekForDate(period).end;
+        report["week_end"] = range.end;
+    } else {
+        report["period_start"] = range.start;
+        report["period_end"] = range.end;
     }
     report["budget_id"] = Json::Int64(budget_id);
     report["budget_name"] = budget[0]["name"].as<std::string>();

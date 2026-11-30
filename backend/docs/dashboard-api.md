@@ -29,6 +29,11 @@ remaining_budget_cents = budget_cents - total_spent_cents
 - `budget_cents`: the sum of `planned_amount_cents` over all monthly budget categories.
   Monthly budgets apply to every month. `null` when no monthly budget is set.
 - `remaining_budget_cents`: `null` when no budget is set. Negative means over budget.
+- `budget_period_start`, `budget_period_end` and `budget_spent_cents`: the budget month the monthly
+  budget is measured over, and all spending in it. With the default `month_start_day` of 1 this is
+  `month` itself and `budget_spent_cents` equals `total_spent_cents`. With another start day it is
+  the current budget month (e.g. Nov 15 – Dec 14) whatever `month` is, and
+  `remaining_budget_cents = budget_cents - budget_spent_cents`.
 - `week_start` and `week_end`: Monday and Sunday of the current UTC week, even when `month`
   selects a historical month.
 - `weekly_spent_cents`: all expense entries dated in that week, including recurring occurrences, group shares,

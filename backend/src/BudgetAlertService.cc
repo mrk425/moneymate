@@ -2,6 +2,7 @@
 
 #include "moneymate/BudgetPeriod.h"
 #include "moneymate/DashboardService.h"
+#include "moneymate/UserPreferences.h"
 
 #include <json/json.h>
 
@@ -13,30 +14,32 @@ namespace moneymate {
 namespace {
 
 bool alertsEnabled(const drogon::orm::DbClientPtr& client, std::int64_t user_id) {
-    const auto rows = client->execSqlSync("SELECT preferences FROM users WHERE id = ?", user_id);
-    if (rows.empty()) return false;
-    Json::Value preferences;
-    Json::CharReaderBuilder builder;
-    std::string errors;
-    std::istringstream stream(rows[0]["preferences"].as<std::string>());
-    if (!Json::parseFromStream(builder, stream, &preferences, &errors) || !preferences.isObject())
-        return true;
-    return !preferences.isMember("budget_alerts") || preferences["budget_alerts"].asBool();
+    if (client->execSqlSync("SELECT 1 FROM users WHERE id = ?", user_id).empty()) return false;
+    return preferenceFlag(loadPreferences(client, user_id), "budget_alerts", true);
 }
 
-std::string periodKey(const std::string& frequency) {
-    return frequency == "weekly" ? currentWeek().start : currentUtcMonth();
+// The current week, or the current budget month (which starts on the user's chosen day).
+BudgetPeriod currentPeriod(const drogon::orm::DbClientPtr& client, std::int64_t user_id,
+                           const std::string& frequency) {
+    if (frequency == "weekly") return currentWeek();
+    return budgetMonthForDate(currentBudgetUtcDate(), monthStartDay(client, user_id));
 }
 
-bool isCurrent(const std::string& date, const std::string& frequency) {
-    if (frequency == "monthly") return date.substr(0, 7) == currentUtcMonth();
-    const auto week = currentWeek();
-    return date.substr(0, 10) >= week.start && date.substr(0, 10) < week.next_start;
+// Alert keys name the period. A monthly key keeps the "YYYY-MM" form it has always had (the
+// budget month's starting month), so existing alerts are never sent again.
+std::string periodKey(const BudgetPeriod& period, const std::string& frequency) {
+    return frequency == "weekly" ? period.start : period.start.substr(0, 7);
+}
+
+bool isCurrent(const drogon::orm::DbClientPtr& client, std::int64_t user_id,
+               const std::string& date, const std::string& frequency) {
+    const auto period = currentPeriod(client, user_id, frequency);
+    return date.substr(0, 10) >= period.start && date.substr(0, 10) < period.next_start;
 }
 
 std::int64_t spent(const drogon::orm::DbClientPtr& client,
                    std::int64_t user_id,
-                   const std::string& frequency,
+                   const BudgetPeriod& period,
                    std::optional<std::int64_t> budget_id = std::nullopt,
                    const std::string& category = "") {
     const std::string link = budget_id
@@ -44,22 +47,12 @@ std::int64_t spent(const drogon::orm::DbClientPtr& client,
           "source_recurring_expense_id IS NOT NULL) AND category = ?" : "";
     const std::string sql = "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM user_expenses "
                             "WHERE user_id = ? AND type = 'expense'" + link +
-                            (frequency == "weekly"
-                                 ? " AND substr(date, 1, 10) >= ? AND substr(date, 1, 10) < ?"
-                                 : " AND substr(date, 1, 7) = ?");
-    if (frequency == "weekly") {
-        const auto week = currentWeek();
-        if (budget_id)
-            return client->execSqlSync(sql, user_id, *budget_id, category, week.start,
-                                       week.next_start)[0]["total"].as<std::int64_t>();
-        return client->execSqlSync(sql, user_id, week.start,
-                                   week.next_start)[0]["total"].as<std::int64_t>();
-    }
-    const auto month = currentUtcMonth();
+                            " AND substr(date, 1, 10) >= ? AND substr(date, 1, 10) < ?";
     if (budget_id)
-        return client->execSqlSync(sql, user_id, *budget_id, category,
-                                   month)[0]["total"].as<std::int64_t>();
-    return client->execSqlSync(sql, user_id, month)[0]["total"].as<std::int64_t>();
+        return client->execSqlSync(sql, user_id, *budget_id, category, period.start,
+                                   period.next_start)[0]["total"].as<std::int64_t>();
+    return client->execSqlSync(sql, user_id, period.start,
+                               period.next_start)[0]["total"].as<std::int64_t>();
 }
 
 bool exists(const drogon::orm::DbClientPtr& client, const std::string& dedupe_key) {
@@ -114,12 +107,13 @@ void BudgetAlertService::evaluateCurrentPeriod(const drogon::orm::DbClientPtr& c
     if (planned.empty()) return;
     const auto frequency = planned[0]["frequency"].as<std::string>();
     const auto limit = planned[0]["planned_amount_cents"].as<std::int64_t>();
+    const auto period = currentPeriod(client, user_id, frequency);
     // Preserve existing monthly keys so a migration cannot recreate an old alert.
     const auto key = "budget:" + std::to_string(user_id) + ":" +
                      std::to_string(budget_id) + ":" + category + ":" +
-                     (frequency == "weekly" ? "weekly:" : "") + periodKey(frequency);
+                     (frequency == "weekly" ? "weekly:" : "") + periodKey(period, frequency);
     evaluateThresholds(client, user_id, limit,
-                       spent(client, user_id, frequency, budget_id, category), category,
+                       spent(client, user_id, period, budget_id, category), category,
                        frequency, key);
 }
 
@@ -130,7 +124,7 @@ void BudgetAlertService::evaluateForExpense(const drogon::orm::DbClientPtr& clie
                                             const std::string& date) const {
     const auto rows = client->execSqlSync(
         "SELECT frequency FROM budgets WHERE id = ? AND user_id = ?", budget_id, user_id);
-    if (!rows.empty() && isCurrent(date, rows[0]["frequency"].as<std::string>()))
+    if (!rows.empty() && isCurrent(client, user_id, date, rows[0]["frequency"].as<std::string>()))
         evaluateCurrentPeriod(client, user_id, budget_id, category);
 }
 
@@ -152,9 +146,10 @@ void BudgetAlertService::evaluateOverall(const drogon::orm::DbClientPtr& client,
         }
         limit += amount;
     }
+    const auto period = currentPeriod(client, user_id, frequency);
     const auto key = "budget:overall:" + std::to_string(user_id) + ":" + frequency +
-                     ":" + periodKey(frequency);
-    evaluateThresholds(client, user_id, limit, spent(client, user_id, frequency),
+                     ":" + periodKey(period, frequency);
+    evaluateThresholds(client, user_id, limit, spent(client, user_id, period),
                        "overall", frequency, key);
 }
 
@@ -168,11 +163,11 @@ void BudgetAlertService::evaluateGroupShare(const drogon::orm::DbClientPtr& clie
         "WHERE b.user_id = ? AND c.category = ?",
         user_id, category);
     for (const auto& budget : budgets) {
-        if (isCurrent(date, budget["frequency"].as<std::string>()))
+        if (isCurrent(client, user_id, date, budget["frequency"].as<std::string>()))
             evaluateCurrentPeriod(client, user_id, budget["id"].as<std::int64_t>(), category);
     }
-    if (isCurrent(date, "monthly")) evaluateOverall(client, user_id, "monthly");
-    if (isCurrent(date, "weekly")) evaluateOverall(client, user_id, "weekly");
+    if (isCurrent(client, user_id, date, "monthly")) evaluateOverall(client, user_id, "monthly");
+    if (isCurrent(client, user_id, date, "weekly")) evaluateOverall(client, user_id, "weekly");
 }
 
 void BudgetAlertService::evaluateRecurringExpense(const drogon::orm::DbClientPtr& client,

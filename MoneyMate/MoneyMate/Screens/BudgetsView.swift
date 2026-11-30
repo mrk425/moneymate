@@ -37,6 +37,11 @@ struct BudgetsView: View {
     @State private var errorMessage: String?
     @State private var sheet: Sheet?
 
+    /// Story #9: unread 80% and 100% alerts written by BudgetAlertService, shown above the
+    /// budgets themselves so someone about to overspend sees it before the numbers.
+    @State private var alerts: [APINotification] = []
+    @State private var dismissing: Set<Int64> = []
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -46,6 +51,12 @@ struct BudgetsView: View {
                     actionTitle: "Add Budget"
                 ) {
                     sheet = .add
+                }
+
+                if !alerts.isEmpty {
+                    BudgetAlertsCard(alerts: alerts, dismissing: dismissing) { alert in
+                        Task { await dismiss(alert) }
+                    }
                 }
 
                 if let errorMessage {
@@ -70,8 +81,15 @@ struct BudgetsView: View {
             .padding(28)
         }
         .scrollIndicators(.hidden)
-        .refreshable { await load() }
-        .task { await load() }
+        .refreshable {
+            await load()
+            await loadAlerts()
+        }
+        // Runs again when "Budget month starts on" changes, so the monthly figures follow it.
+        .task(id: monthStartDay) {
+            await load()
+            await loadAlerts()
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .add:
@@ -82,9 +100,31 @@ struct BudgetsView: View {
         }
     }
 
+    /// A failure here leaves the rest of the screen usable, so it is deliberately silent:
+    /// an alert that cannot be fetched is not worth blocking the budgets on.
+    private func loadAlerts() async {
+        guard session.user != nil else { return }
+        let fetched = try? await session.notifications()
+        alerts = (fetched ?? []).filter { $0.isBudgetAlert && !$0.isRead }
+    }
+
+    private func dismiss(_ alert: APINotification) async {
+        dismissing.insert(alert.id)
+        defer { dismissing.remove(alert.id) }
+        do {
+            try await session.markNotificationRead(id: alert.id)
+            alerts.removeAll { $0.id == alert.id }
+        } catch {
+            // Keep the alert on screen; marking read is idempotent so a retry is safe.
+        }
+    }
+
+    /// The user's "Budget month starts on" setting; the backend measures monthly budgets the same way.
+    private var monthStartDay: Int { session.user?.preferences.monthStartDay ?? 1 }
+
     /// Weekly budgets first, then monthly, each in the order the server lists them.
     private func load() async {
-        let period = BudgetPeriod.current()
+        let period = BudgetPeriod.current(monthStartDay: monthStartDay)
         do {
             let budgets = try await session.budgets()
             var reports: [Int64: APIBudgetReport] = [:]
@@ -102,6 +142,66 @@ struct BudgetsView: View {
         } catch where !error.isCancellation {
             errorMessage = error.localizedDescription
         } catch {}
+    }
+}
+
+// MARK: - Budget alerts
+
+/// Story #9: the unread budget threshold alerts, shown above the budgets themselves so
+/// someone who is about to overspend sees it before the numbers.
+private struct BudgetAlertsCard: View {
+    let alerts: [APINotification]
+    let dismissing: Set<Int64>
+    let onDismiss: (APINotification) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(alerts.count == 1 ? "Budget Alert" : "Budget Alerts")
+                .font(.headline)
+                .foregroundStyle(Theme.navy)
+
+            ForEach(alerts) { alert in
+                row(for: alert)
+                if alert.id != alerts.last?.id {
+                    Divider()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle()
+    }
+
+    @ViewBuilder
+    private func row(for alert: APINotification) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            CategoryIcon(systemName: isOverBudget(alert) ? "exclamationmark.octagon.fill"
+                                                         : "exclamationmark.triangle.fill",
+                         color: isOverBudget(alert) ? Theme.red : Theme.orange,
+                         size: 44)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(alert.message)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.navy)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(alert.createdAt.prefix(10))
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            Spacer(minLength: 8)
+            if dismissing.contains(alert.id) {
+                ProgressView()
+            } else {
+                Button("Dismiss") { onDismiss(alert) }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.purple)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("budget.alert.dismiss.\(alert.id)")
+            }
+        }
+    }
+
+    private func isOverBudget(_ alert: APINotification) -> Bool {
+        alert.type == APINotification.budgetReachedType
     }
 }
 
@@ -242,7 +342,9 @@ struct BudgetSheet: View {
                 }
                 .pickerStyle(.segmented)
             } footer: {
-                Text(frequency == .weekly ? "Weeks run Monday to Sunday." : "Starts again on the 1st of each month.")
+                Text(frequency == .weekly
+                     ? "Weeks run Monday to Sunday."
+                     : "Starts again on the \(BudgetPeriod.ordinal(session.user?.preferences.monthStartDay ?? 1)) of each month. You can change this day in Settings.")
             }
 
             Section {
@@ -340,5 +442,12 @@ struct BudgetSheet: View {
 #Preview {
     BudgetsView()
         .background(Theme.background)
+        .environment(SessionStore(previewUser: .preview))
+}
+
+#Preview("Wide", traits: .fixedLayout(width: 940, height: 1400)) {
+    BudgetsView()
+        .background(Theme.background)
+        .environment(\.horizontalSizeClass, .regular)
         .environment(SessionStore(previewUser: .preview))
 }

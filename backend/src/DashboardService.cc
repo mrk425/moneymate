@@ -10,6 +10,7 @@ user's net balance in each group, calculated the same way as GET /groups/{id}/ba
 #include "moneymate/Database.h"
 #include "moneymate/Errors.h"
 #include "moneymate/SettlementRepository.h"
+#include "moneymate/UserPreferences.h"
 
 #include <cctype>
 #include <ctime>
@@ -49,6 +50,7 @@ namespace moneymate
             return personalTotalCents(user_id, "expense", month, true);
         }
 
+        // All spending in [period.start, period.next_start): own entries, group shares and settlements.
         std::int64_t weeklySpentCents(std::int64_t user_id, const BudgetPeriod& week)
         {
             const auto rows = Database::instance().client()->execSqlSync(
@@ -150,6 +152,14 @@ namespace moneymate
         const auto group_share = groupShareCents(user_id, month);
         const auto spent = checkedAdd(personal, group_share);
         const auto budget = budgetCents(user_id, "monthly");
+        // With the default start day the budget month is the requested calendar month. Otherwise
+        // the monthly budget is measured over the current budget month (e.g. Nov 15 - Dec 14),
+        // the same period the Budgets screen and budget alerts use.
+        const auto start_day = monthStartDay(Database::instance().client(), user_id);
+        const auto budget_period = start_day == 1
+            ? budgetMonth(std::stoi(month.substr(0, 4)), std::stoi(month.substr(5, 2)), 1)
+            : budgetMonthForDate(currentBudgetUtcDate(), start_day);
+        const auto budget_spent = start_day == 1 ? spent : weeklySpentCents(user_id, budget_period);
         const auto week = currentWeek();
         const auto weekly_spent = weeklySpentCents(user_id, week);
         const auto weekly_budget = budgetCents(user_id, "weekly");
@@ -161,7 +171,10 @@ namespace moneymate
         response["group_share_cents"] = Json::Int64(group_share);
         response["total_income_cents"] = Json::Int64(personalTotalCents(user_id, "income", month));
         response["budget_cents"] = optionalCents(budget);
-        response["remaining_budget_cents"] = optionalCents(remainingBudgetCents(budget, spent));
+        response["remaining_budget_cents"] = optionalCents(remainingBudgetCents(budget, budget_spent));
+        response["budget_period_start"] = budget_period.start;
+        response["budget_period_end"] = budget_period.end;
+        response["budget_spent_cents"] = Json::Int64(budget_spent);
         response["week_start"] = week.start;
         response["week_end"] = week.end;
         response["weekly_spent_cents"] = Json::Int64(weekly_spent);

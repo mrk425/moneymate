@@ -20,7 +20,12 @@ final class SessionStore {
         case unavailable(String)
     }
 
-    private(set) var state: State
+    private(set) var state: State {
+        didSet { syncDisplayCurrency() }
+    }
+    /// "Lock with Face ID": true while the lock screen covers the app. Set on launch with a saved
+    /// session and when the app goes to the background; signing in with a password never locks.
+    private(set) var isLocked = false
     private var token: String?
     private let api: APIClient
     private let usesKeychain: Bool
@@ -44,6 +49,7 @@ final class SessionStore {
         usesKeychain = false
         token = previewUser == nil ? nil : "preview"
         state = previewUser.map(State.signedIn) ?? .signedOut
+        syncDisplayCurrency()
     }
 
     /// Validates a saved token on launch. A 401 means it expired or the account is gone.
@@ -56,6 +62,8 @@ final class SessionStore {
         do {
             let user = try await api.profile(token: token)
             guard self.token == token else { return }
+            // Set together with the state so the app never shows before the lock screen.
+            isLocked = user.preferences.faceIDLock
             state = .signedIn(user)
         } catch let error as APIError where error.isUnauthorized {
             if self.token == token { signOut() }
@@ -324,13 +332,31 @@ final class SessionStore {
         }
     }
 
+    /// Amounts are written in the signed-in user's currency, and in USD otherwise.
+    private func syncDisplayCurrency() {
+        let code = DisplayCurrency.validCode(user?.preferences.currency ?? DisplayCurrency.defaultCode)
+        if DisplayCurrency.shared.code != code { DisplayCurrency.shared.code = code }
+    }
+
+    /// Covers the app if the signed-in user turned on "Lock with Face ID".
+    func lockIfEnabled() {
+        if user?.preferences.faceIDLock == true { isLocked = true }
+    }
+
+    /// Called by the lock screen after Face ID or the passcode succeeds.
+    func unlock() {
+        isLocked = false
+    }
+
     func signOut() {
+        isLocked = false
         token = nil
         if usesKeychain { TokenStore.delete() }
         state = .signedOut
     }
 
     private func begin(_ session: AuthSession, remember: Bool) {
+        isLocked = false
         token = session.token
         if usesKeychain {
             if remember { TokenStore.save(session.token) } else { TokenStore.delete() }

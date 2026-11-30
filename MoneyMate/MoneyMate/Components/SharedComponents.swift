@@ -118,10 +118,33 @@ struct ComingSoonView: View {
     }
 }
 
+/// The currency every amount is shown in: the signed-in user's "Currency" setting. It only changes
+/// how amounts are written ("CA$12.00" instead of "$12.00"); nothing is converted. Observable, so a
+/// view that formats an amount redraws as soon as the setting is saved.
+@Observable
+final class DisplayCurrency {
+    static let shared = DisplayCurrency()
+    static let defaultCode = "USD"
+
+    /// ISO 4217 code, e.g. "CAD". SessionStore keeps it in step with the user's preferences.
+    var code = DisplayCurrency.defaultCode
+
+    /// An unusable saved value falls back to USD rather than breaking every amount on screen.
+    static func validCode(_ code: String) -> String {
+        let upper = code.uppercased()
+        return upper.count == 3 && upper.allSatisfy(\.isLetter) ? upper : defaultCode
+    }
+}
+
 extension Decimal {
-    /// Currency string, e.g. "$1,234.56". Pass `signed: true` for "+$1,234.56" / "-$1,234.56".
+    /// Currency string in the user's currency, e.g. "$1,234.56" or "CA$1,234.56".
+    /// Pass `signed: true` for "+$1,234.56" / "-$1,234.56".
     func currency(signed: Bool = false) -> String {
-        let style = Decimal.FormatStyle.Currency(code: "USD")
+        currency(code: DisplayCurrency.shared.code, signed: signed)
+    }
+
+    func currency(code: String, signed: Bool = false) -> String {
+        let style = Decimal.FormatStyle.Currency(code: code)
         return signed ? formatted(style.sign(strategy: .always())) : formatted(style)
     }
 }
