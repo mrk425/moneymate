@@ -13,4 +13,5 @@ __pycache__/
 *.sqlite3
 *.sqlite3-*
 *.db
-*.db-*
+*.db-*MoneyMate/_yazan_backup/
+**/xcuserdata/

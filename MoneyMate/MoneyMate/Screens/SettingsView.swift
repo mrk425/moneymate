@@ -18,6 +18,8 @@ struct SettingsView: View {
     @State private var saveTask: Task<Void, Never>?
     @State private var saveError: String?
     @State private var isEditingProfile = false
+    @State private var isExportingData = false
+    @State private var isShowingHelp = false
 
     private let defaultCurrencies = ["USD", "CAD", "EUR", "GBP", "INR"]
 
@@ -97,7 +99,7 @@ struct SettingsView: View {
                     }
                     SettingsDivider()
                     SettingsButtonRow(icon: "square.and.arrow.up.fill", color: Theme.green, title: "Export data") {
-                        // TODO: Export data.
+                        isExportingData = true
                     }
                     SettingsDivider()
                     SettingsButtonRow(icon: "tag.fill", color: Theme.yellow, title: "Manage categories") {
@@ -107,7 +109,7 @@ struct SettingsView: View {
 
                 SettingsCard(title: "Account") {
                     SettingsButtonRow(icon: "questionmark.circle.fill", color: Theme.secondaryText, title: "Help & support") {
-                        // TODO: Help.
+                        isShowingHelp = true
                     }
                     SettingsDivider()
                     SettingsButtonRow(icon: "rectangle.portrait.and.arrow.right", color: Theme.red,
@@ -135,6 +137,12 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $isEditingProfile) {
             EditProfileSheet(currentName: session.user?.name ?? "", currentUsername: session.user?.username ?? "")
+        }
+        .sheet(isPresented: $isExportingData) {
+            ExportDataSheet()
+        }
+        .sheet(isPresented: $isShowingHelp) {
+            HelpSupportSheet()
         }
     }
 
