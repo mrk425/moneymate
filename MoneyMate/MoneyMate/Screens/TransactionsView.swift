@@ -437,7 +437,7 @@ private struct TransactionRow: View {
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: 16) {
+            HStack(spacing: 12) {
                 VStack(spacing: 0) {
                     Text(transaction.date.formatted(.dateTime.month(.abbreviated)))
                         .font(.system(size: 11))
@@ -446,25 +446,24 @@ private struct TransactionRow: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.navy)
                 }
-                .frame(width: 34)
+                .frame(width: 32)
 
-                CategoryIcon(transaction.category)
+                CategoryIcon(transaction.category, size: 40)
 
-                VStack(alignment: .leading, spacing: 2) {
+                // Takes the room the date, icon and amount leave. The category stays on one
+                // line; on a narrow screen the tag moves under it instead of squeezing it.
+                VStack(alignment: .leading, spacing: 3) {
                     Text(transaction.merchant)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.navy)
-                    HStack(spacing: 6) {
-                        Text(transaction.category.title)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.secondaryText)
-                        if let tag = transaction.source.tag {
-                            SourceTag(text: tag, color: tagColor)
-                        }
+                        .lineLimit(2)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { categoryText.fixedSize(horizontal: true, vertical: false); tagView }
+                        // A long custom category name is cut short with "…" rather than wrapped.
+                        VStack(alignment: .leading, spacing: 4) { categoryText; tagView }
                     }
                 }
-
-                Spacer(minLength: 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Text(transaction.amount.currency(signed: true))
                     .font(.system(size: 16, weight: .semibold))
@@ -481,6 +480,20 @@ private struct TransactionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private var categoryText: some View {
+        Text(transaction.category.title)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.secondaryText)
+            .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var tagView: some View {
+        if let tag = transaction.source.tag {
+            SourceTag(text: tag, color: tagColor)
+        }
     }
 }
 
