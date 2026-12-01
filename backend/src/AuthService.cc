@@ -32,7 +32,7 @@ namespace moneymate
 
     } // namespace
 
-    Json::Value AuthService::registerUser(const RegistrationInput &input) const
+    void AuthService::requireAvailable(const RegistrationInput &input) const
     {
         UserRepository users;
         if (users.findByEmail(input.email))
@@ -43,6 +43,12 @@ namespace moneymate
         {
             throw DomainError(drogon::k409Conflict, "username_in_use", "This username is already in use");
         }
+    }
+
+    Json::Value AuthService::registerUser(const RegistrationInput &input) const
+    {
+        UserRepository users;
+        requireAvailable(input);
         const std::string hash = hashPassword(input.password);
         UserRecord created;
         try

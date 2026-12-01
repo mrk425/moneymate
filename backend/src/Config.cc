@@ -1,5 +1,5 @@
 /*
-This file reads environment settings for paths, host, port, and JWT secret.
+This file reads environment settings for paths, host, port, JWT secret, and ZeroBounce.
 Checks that the port is valid and the secret is at least 32 characters.
 */
 
@@ -34,6 +34,15 @@ namespace moneymate
         // Scratch files for receipt scans; each is deleted once its scan responds.
         config.scan_dir = std::filesystem::absolute(envOr("MONEYMATE_SCAN_DIR", "data/uploads/scans"));
         config.jwt_secret = envOr("MONEYMATE_JWT_SECRET", "");
+        // Email checks at registration; an empty key turns them off.
+        config.zerobounce_api_key = envOr("MONEYMATE_ZEROBOUNCE_API_KEY", "");
+        config.zerobounce_url = envOr("MONEYMATE_ZEROBOUNCE_URL", "https://api.zerobounce.net");
+        // Plain HTTP would expose the API key, so it is only for a local test server.
+        if (config.zerobounce_url.rfind("https://", 0) != 0 &&
+            config.zerobounce_url.rfind("http://127.0.0.1:", 0) != 0)
+        {
+            throw std::runtime_error("MONEYMATE_ZEROBOUNCE_URL must use https");
+        }
         config.bind_host = envOr("MONEYMATE_BIND_HOST", "127.0.0.1");
         const std::string port = envOr("MONEYMATE_PORT", "8080");
         std::size_t consumed = 0;

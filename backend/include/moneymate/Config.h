@@ -12,6 +12,8 @@ struct Config {
     std::filesystem::path paddle_ocr_dir;
     std::filesystem::path scan_dir;
     std::string jwt_secret;
+    std::string zerobounce_api_key;
+    std::string zerobounce_url;
     std::string bind_host;
     unsigned short port;
 

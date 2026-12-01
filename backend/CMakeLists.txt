@@ -27,6 +27,7 @@ add_library(moneymate_core OBJECT
     src/Password.cc
     src/Token.cc
     src/UserRepository.cc
+    src/EmailVerifier.cc
     src/AuthService.cc
     src/ProfileService.cc
     src/GroupAuthorizationService.cc
@@ -198,6 +199,9 @@ if(BUILD_TESTING)
             $<TARGET_FILE:moneymate_server> ${CMAKE_CURRENT_SOURCE_DIR}/paddle_ocr)
     add_test(NAME backend_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py
+            $<TARGET_FILE:moneymate_server>)
+    add_test(NAME email_verification_integration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/email_verification_integration.py
             $<TARGET_FILE:moneymate_server>)
     add_test(NAME groups_integration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/groups_integration.py

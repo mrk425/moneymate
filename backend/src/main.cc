@@ -1,5 +1,6 @@
 #include "moneymate/Config.h"
 #include "moneymate/Database.h"
+#include "moneymate/EmailVerifier.h"
 #include "moneymate/OcrWorker.h"
 #include "moneymate/ReceiptScanController.h"
 #include "moneymate/ReceiptStorageService.h"
@@ -27,6 +28,9 @@ int main(int argc, char **argv)
         std::filesystem::create_directories(config.scan_dir);
         moneymate::ReceiptScanController::configureScanDir(config.scan_dir);
         moneymate::OcrWorker::configure(config.paddle_ocr_dir);
+        moneymate::EmailVerifier::configure(config.zerobounce_api_key, config.zerobounce_url);
+        if (config.zerobounce_api_key.empty())
+            LOG_WARN << "MONEYMATE_ZEROBOUNCE_API_KEY is not set: registration emails are not checked";
 
         // Apply schema changes and initialize shared services before accepting requests.
         moneymate::Database::instance().initialize(config.db_path, config.migrations_dir);

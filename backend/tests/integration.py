@@ -28,7 +28,7 @@ from pathlib import Path
 SECRET = "test-only-secret-0123456789abcdef0123456789abcdef"
 
 
-def request(base, method, route, body=None, token=None):
+def request(base, method, route, body=None, token=None, timeout=5):
     headers = {}
     payload = None
     if body is not None:
@@ -38,7 +38,7 @@ def request(base, method, route, body=None, token=None):
         headers["Authorization"] = f"Bearer {token}"
     call = urllib.request.Request(base + route, payload, headers, method=method)
     try:
-        with urllib.request.urlopen(call, timeout=5) as response:
+        with urllib.request.urlopen(call, timeout=timeout) as response:
             return response.status, json.loads(response.read())
     except urllib.error.HTTPError as error:
         return error.code, json.loads(error.read())
